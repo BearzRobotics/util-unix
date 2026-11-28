@@ -2,6 +2,7 @@
 //! echo and printf. Part of builtins.zig.
 
 const std = @import("std");
+const num = @import("../../num.zig");
 const arith = @import("../arith.zig");
 const fmtfloat = @import("../fmtfloat.zig");
 const Shell = shell.Shell;
@@ -85,25 +86,13 @@ pub fn echoCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
 /// range clamps (INT64_MAX/MIN, UINT64_MAX) and the status becomes 1; a negative number
 /// converted as unsigned wraps (dash, bash, FreeBSD sh).
 fn printfRanged(sh: *Shell, s: []const u8, st: *u8, unsigned: bool) ?i64 {
-    var t = std.mem.trimStart(u8, s, " \t\n\x0b\x0c\r");
-    var neg = false;
-    if (t.len > 0 and (t[0] == '-' or t[0] == '+')) {
-        neg = t[0] == '-';
-        t = t[1..];
-    }
-    var base: u8 = 10;
-    if (t.len > 2 and t[0] == '0' and (t[1] == 'x' or t[1] == 'X')) {
-        base = 16;
-        t = t[2..];
-    } else if (t.len > 1 and t[0] == '0') {
-        base = 8;
-        t = t[1..];
-    }
-    if (t.len == 0) return null;
+    const n = num.splitPrefix(std.mem.trimStart(u8, s, " \t\n\x0b\x0c\r"));
+    const neg = n.negative;
+    if (n.digits.len == 0) return null;
     var mag: u128 = 0;
-    for (t) |c| {
-        const d = std.fmt.charToDigit(c, base) catch return null;
-        mag = mag * base + d;
+    for (n.digits) |c| {
+        const d = std.fmt.charToDigit(c, n.base) catch return null;
+        mag = mag * n.base + d;
         if (mag > (1 << 70)) mag = 1 << 70; // saturate: far beyond any limit
     }
     var range = false;

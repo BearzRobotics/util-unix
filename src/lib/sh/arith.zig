@@ -7,6 +7,7 @@
 //! required by POSIX; dash rejects them too).
 
 const std = @import("std");
+const num = @import("../num.zig");
 const diag = @import("diag.zig");
 
 pub const Error = error{Arith};
@@ -345,50 +346,24 @@ fn parseSat(digits: []const u8, base: u8, neg: bool) i64 {
 
 /// strtoimax-style parse of a whole string (base 0); null when not a number.
 pub fn parseNumber(s: []const u8) ?i64 {
-    var t = std.mem.trimStart(u8, s, " \t\n");
-    var neg = false;
-    if (t.len > 0 and (t[0] == '-' or t[0] == '+')) {
-        neg = t[0] == '-';
-        t = t[1..];
-    }
-    if (t.len == 0) return null;
-    var base: u8 = 10;
-    if (t.len > 2 and t[0] == '0' and (t[1] == 'x' or t[1] == 'X')) {
-        base = 16;
-        t = t[2..];
-    } else if (t.len > 1 and t[0] == '0') {
-        base = 8;
-        t = t[1..];
-    }
-    for (t) |c| if (std.fmt.charToDigit(c, base) == error.InvalidCharacter) return null;
-    return parseSat(t, base, neg);
+    const n = num.splitPrefix(std.mem.trimStart(u8, s, " \t\n"));
+    if (n.digits.len == 0) return null;
+    for (n.digits) |c| if (std.fmt.charToDigit(c, n.base) == error.InvalidCharacter) return null;
+    return parseSat(n.digits, n.base, n.negative);
 }
 
 /// True when the digits of a (valid) number string do not fit in intmax_t.
 fn numberOverflows(s: []const u8) bool {
-    var t = std.mem.trimStart(u8, s, " \t\n");
-    var neg = false;
-    if (t.len > 0 and (t[0] == '-' or t[0] == '+')) {
-        neg = t[0] == '-';
-        t = t[1..];
-    }
-    var base: u8 = 10;
-    if (t.len > 2 and t[0] == '0' and (t[1] == 'x' or t[1] == 'X')) {
-        base = 16;
-        t = t[2..];
-    } else if (t.len > 1 and t[0] == '0') {
-        base = 8;
-        t = t[1..];
-    }
+    const n = num.splitPrefix(std.mem.trimStart(u8, s, " \t\n"));
     var v: u64 = 0;
-    for (t) |c| {
-        const d = std.fmt.charToDigit(c, base) catch return false;
-        const m = @mulWithOverflow(v, @as(u64, base));
+    for (n.digits) |c| {
+        const d = std.fmt.charToDigit(c, n.base) catch return false;
+        const m = @mulWithOverflow(v, @as(u64, n.base));
         const a = @addWithOverflow(m[0], @as(u64, d));
         if (m[1] != 0 or a[1] != 0) return true;
         v = a[0];
     }
-    const limit: u64 = @as(u64, std.math.maxInt(i64)) + @intFromBool(neg);
+    const limit: u64 = @as(u64, std.math.maxInt(i64)) + @intFromBool(n.negative);
     return v > limit;
 }
 
