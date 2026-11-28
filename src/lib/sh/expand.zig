@@ -20,6 +20,7 @@ const osio = @import("osio.zig");
 const ast = @import("ast.zig");
 const arith = @import("arith.zig");
 const pattern = @import("pattern.zig");
+const parser = @import("parser.zig");
 const lexer = @import("lexer.zig");
 const diagmod = @import("diag.zig");
 const exec = @import("exec.zig");
@@ -216,6 +217,22 @@ test "~user reads the passwd file as id does" {
     try std.testing.expectEqualStrings("/home/bob", homeIn(text, "bob").?);
     try std.testing.expect(homeIn(text, "# root") == null);
     try std.testing.expect(homeIn(text, "root") == null);
+}
+
+/// Expand a prompt or the like (PS1, PS2, PS4, ENV): parameters, command
+/// substitution and arithmetic, as in the body of a here-document. Text that
+/// cannot be expanded stays as it is, and the command it belongs to is not
+/// affected: neither its status nor where control goes.
+pub fn promptText(sh: *Shell, a: Allocator, text: []const u8) []const u8 {
+    if (std.mem.indexOfAny(u8, text, "$`\\") == null) return text;
+    const word = parser.parseText(a, text) catch return text;
+    const status = sh.status;
+    const flow = sh.flow;
+    defer sh.status = status;
+    return string(sh, a, word) catch {
+        sh.flow = flow;
+        return text;
+    };
 }
 
 fn tilde(x: *X, user: []const u8, is_assign_tilde: bool) Error!void {

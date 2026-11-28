@@ -1118,20 +1118,12 @@ fn xtrace(sh: *Shell, a: Allocator, s: ast.Simple, vals: []const []const u8, arg
     var line: std.ArrayList(u8) = .empty;
     // a copy: expanding it may assign PS4, and a failure leaves this as the text
     var ps4: []const u8 = a.dupe(u8, sh.getVar("PS4") orelse "+ ") catch return;
-    // PS4 is subject to parameter expansion, command substitution and arithmetic
-    if (std.mem.indexOfAny(u8, ps4, "$`") != null) {
-        if (parser.parseText(a, ps4)) |w| {
-            const saved_trace = sh.flags.xtrace;
-            sh.flags.xtrace = false;
-            defer sh.flags.xtrace = saved_trace;
-            // an error in PS4 is ignored: the trace line keeps the raw text
-            const saved_flow = sh.flow;
-            const saved_status = sh.status;
-            if (expand.string(sh, a, w)) |v| ps4 = v else |_| {
-                sh.flow = saved_flow;
-                sh.status = saved_status;
-            }
-        } else |_| {}
+    // PS4 is expanded like a prompt, and what that runs is not traced
+    {
+        const saved_trace = sh.flags.xtrace;
+        sh.flags.xtrace = false;
+        defer sh.flags.xtrace = saved_trace;
+        ps4 = expand.promptText(sh, a, ps4);
     }
     line.appendSlice(a, ps4) catch return;
     var first = true;

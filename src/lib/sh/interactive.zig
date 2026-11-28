@@ -29,49 +29,16 @@ const Allocator = std.mem.Allocator;
 
 // --- prompts -----------------------------------------------------------------------
 
-fn findHeredoc(n: *const ast.Node) ?ast.Word {
-    switch (n.kind) {
-        .simple => |s| {
-            for (s.redirs) |r| if (r.op == .heredoc) return r.body;
-            return null;
-        },
-        .list => |items| {
-            for (items) |it| if (findHeredoc(it.node)) |w| return w;
-            return null;
-        },
-        .pipeline => |p| {
-            for (p.commands) |c| if (findHeredoc(c)) |w| return w;
-            return null;
-        },
-        else => return null,
-    }
-}
-
-/// Expand `text` as a here-document body is: parameters, command
-/// substitution and arithmetic. Text that cannot be expanded stays as it is.
-fn expandText(sh: *Shell, a: Allocator, text: []const u8) Allocator.Error![]const u8 {
-    if (std.mem.indexOfAny(u8, text, "$`\\") == null) return text;
-    // a delimiter that is no line of the text
-    var delim: []const u8 = "__END__";
-    while (std.mem.indexOf(u8, text, delim) != null) delim = try std.fmt.allocPrint(a, "_{s}_", .{delim});
-    const src = try std.fmt.allocPrint(a, "cat <<{s}\n{s}\n{s}\n", .{ delim, text, delim });
-    var d: parser.Diag = .{};
-    var p = parser.Parser.init(a, src, &d);
-    const node = (p.nextCommand() catch return text) orelse return text;
-    const body = findHeredoc(node) orelse return text;
-    const saved_status = sh.status;
-    const expanded = expand.string(sh, a, body) catch return text;
-    sh.status = saved_status;
-    return std.mem.trimEnd(u8, expanded, "\n");
-}
-
 /// A prompt (POSIX XCU 2.5.3 PS1): `!` is the history number and `!!` a `!`,
 /// where the prompt itself has them. One that comes out of an expansion (a
 /// directory or branch name, say) or is part of one (`$!`, `${x:-!}`) stays.
 pub fn expandPrompt(sh: *Shell, a: Allocator, text: []const u8) Allocator.Error![]const u8 {
-    if (std.mem.indexOfScalar(u8, text, '!') == null) return expandText(sh, a, text);
+    if (std.mem.indexOfScalar(u8, text, '!') == null) return expand.promptText(sh, a, text);
     const num: u64 = if (sh.history) |h| h.nextNumber() else 1;
+    // The text between the prompt's own `!`s is expanded piece by piece, so
+    // that a number put in cannot run into what is before it, as in `$x!`.
     var out: std.ArrayList(u8) = .empty;
+    var piece: std.ArrayList(u8) = .empty;
     var depth: usize = 0; // inside $( ) or ${ }
     var backquoted = false;
     var i: usize = 0;
@@ -79,13 +46,13 @@ pub fn expandPrompt(sh: *Shell, a: Allocator, text: []const u8) Allocator.Error!
         const c = text[i];
         const after: u8 = if (i + 1 < text.len) text[i + 1] else 0;
         if (c == '\\' and after != 0) {
-            try out.appendSlice(a, text[i .. i + 2]);
+            try piece.appendSlice(a, text[i .. i + 2]);
             i += 1;
             continue;
         }
         if (c == '$' and (after == '(' or after == '{' or after == '!' or after == '$')) {
             if (after == '(' or after == '{') depth += 1;
-            try out.appendSlice(a, text[i .. i + 2]);
+            try piece.appendSlice(a, text[i .. i + 2]);
             i += 1;
             continue;
         }
@@ -93,20 +60,25 @@ pub fn expandPrompt(sh: *Shell, a: Allocator, text: []const u8) Allocator.Error!
         if (depth > 0 and (c == ')' or c == '}')) depth -= 1;
         if (depth > 0 and c == '(') depth += 1;
         if (c != '!' or depth > 0 or backquoted) {
-            try out.append(a, c);
-        } else if (after == '!') {
+            try piece.append(a, c);
+            continue;
+        }
+        try out.appendSlice(a, expand.promptText(sh, a, try a.dupe(u8, piece.items)));
+        piece.clearRetainingCapacity();
+        if (after == '!') {
             try out.append(a, '!');
             i += 1;
         } else try out.print(a, "{d}", .{num});
     }
-    return expandText(sh, a, out.items);
+    try out.appendSlice(a, expand.promptText(sh, a, try a.dupe(u8, piece.items)));
+    return out.items;
 }
 
 /// ENV names a file: only parameters are expanded in it (POSIX), and a `!`
 /// is part of the name. One with a command substitution is taken as it is.
 fn expandEnvName(sh: *Shell, a: Allocator, text: []const u8) Allocator.Error![]const u8 {
     if (std.mem.indexOfScalar(u8, text, '`') != null or std.mem.indexOf(u8, text, "$(") != null) return text;
-    return expandText(sh, a, text);
+    return expand.promptText(sh, a, text);
 }
 
 // --- completeness ---------------------------------------------------------------------

@@ -765,6 +765,17 @@ def last_editor_cases():
         s.send("v='hi!'\n"); s.settle(.4)
         t = s.take()
     ok("a ! from an expansion in PS1 stays", "[hi! ! !]>" in t, repr(t))
+    # QUAL-15: the prompt's text is parsed as it is, not inside a made-up script
+    for name, ps1, want in [
+        ("a history number does not run into a variable", "$v!> ", r"val\d+> "),
+        ("a backslash at the end of a prompt stays", "$v \\", r"val \\"),
+        ("a newline at the end of a prompt stays", "$v>\n", r"val>\r?\necho after"),
+    ]:
+        with Session([SH, "-i"], env={"PS1": ps1, "v": "val", "HISTFILE": "/dev/null"}) as s:
+            s.expect(r"val[^\n]*", 6); s.settle(.4)
+            s.send("echo after\n"); s.settle(.4)
+            t = s.take()
+        ok(name, re.search(want, t) is not None, repr(t))
     # SHI-34: sh -s on a terminal is interactive
     with Session([SH, "-s"]) as s:
         got = s.expect(r"\$ ?$", 4)
