@@ -208,31 +208,19 @@ fn marker(sh: *const Shell, j: *const Job) u8 {
 }
 
 pub fn current(sh: *const Shell) ?*Job {
-    var best: ?*Job = null;
-    for (sh.jobs.items) |j| {
-        if (best == null) {
-            best = j;
-            continue;
-        }
-        const bs = best.?.state() == .stopped;
-        const js = j.state() == .stopped;
-        if ((js and !bs) or (js == bs and j.stamp > best.?.stamp)) best = j;
-    }
-    return best;
+    return firstListed(sh, null);
 }
 
 pub fn previous(sh: *const Shell) ?*Job {
-    const cur = current(sh) orelse return null;
+    return firstListed(sh, current(sh) orelse return null);
+}
+
+/// The job `jobs` would list first, leaving `skip` out.
+fn firstListed(sh: *const Shell, skip: ?*const Job) ?*Job {
     var best: ?*Job = null;
     for (sh.jobs.items) |j| {
-        if (j == cur) continue;
-        if (best == null) {
-            best = j;
-            continue;
-        }
-        const bs = best.?.state() == .stopped;
-        const js = j.state() == .stopped;
-        if ((js and !bs) or (js == bs and j.stamp > best.?.stamp)) best = j;
+        if (j == skip) continue;
+        if (best == null or listsBefore({}, j, best.?)) best = j;
     }
     return best;
 }
