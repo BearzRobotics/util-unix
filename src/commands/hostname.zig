@@ -229,14 +229,14 @@ fn display(ctx: cli.Context, show: Show, node: []const u8, nis: []const u8) u8 {
         },
         .alias, .domain, .fqdn, .ip => {
             const hosts = Io.Dir.cwd().readFileAlloc(ctx.io, "/etc/hosts", ctx.gpa, .limited(8 << 20)) catch |e| switch (e) {
-                error.FileNotFound => ctx.gpa.alloc(u8, 0) catch return 1,
+                error.FileNotFound => ctx.gpa.alloc(u8, 0) catch return cli.oom(ctx, 1),
                 else => {
                     cli.warn(ctx, "{s}", .{cli.errText(e)});
                     return 1;
                 },
             };
             defer ctx.gpa.free(hosts);
-            const found = hn.lookup(ctx.gpa, hosts, node) catch return 1;
+            const found = hn.lookup(ctx.gpa, hosts, node) catch return cli.oom(ctx, 1);
             const m = found orelse {
                 cli.warn(ctx, "Name or service not known", .{});
                 return 1;

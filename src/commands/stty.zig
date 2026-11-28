@@ -32,7 +32,7 @@ pub fn main(ctx: cli.Context) u8 {
     while (i < ctx.args.len) : (i += 1) {
         const a: []const u8 = ctx.args[i];
         if (past_options or a.len < 2 or a[0] != '-') {
-            settings.append(ctx.gpa, a) catch return 1;
+            settings.append(ctx.gpa, a) catch return cli.oom(ctx, 1);
             continue;
         }
         if (std.mem.eql(u8, a, "--")) {
@@ -45,7 +45,7 @@ pub fn main(ctx: cli.Context) u8 {
             const k = switch (m) {
                 .found => |k| k,
                 else => {
-                    settings.append(ctx.gpa, a) catch return 1;
+                    settings.append(ctx.gpa, a) catch return cli.oom(ctx, 1);
                     continue;
                 },
             };
@@ -65,7 +65,7 @@ pub fn main(ctx: cli.Context) u8 {
                         i += 1;
                         device = ctx.args[i];
                     } else {
-                        settings.append(ctx.gpa, a) catch return 1;
+                        settings.append(ctx.gpa, a) catch return cli.oom(ctx, 1);
                     }
                 },
                 3 => return if (cli.writeStdout(ctx, help_text)) 0 else 1,
@@ -87,7 +87,7 @@ pub fn main(ctx: cli.Context) u8 {
             }
         }
         if (!valid) {
-            settings.append(ctx.gpa, a) catch return 1;
+            settings.append(ctx.gpa, a) catch return cli.oom(ctx, 1);
             continue;
         }
         var j: usize = 1;
@@ -332,7 +332,7 @@ fn parseSettings(ctx: cli.Context, items: []const []const u8, ops: *std.ArrayLis
             return invalidArgument(ctx, raw);
         };
         ops.append(ctx.gpa, op) catch {
-            cli.warn(ctx, "out of memory", .{});
+            _ = cli.oom(ctx, 1);
             return false;
         };
     }

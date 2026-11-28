@@ -114,7 +114,7 @@ pub fn main(ctx: cli.Context) u8 {
 
     const path: []const u8 = if (n_operands == 1) operands[0] else uu.utmp.default_path;
     const data = uu.utmp.load(ctx.io, ctx.gpa, path) catch |e| switch (e) {
-        error.FileNotFound => ctx.gpa.alloc(u8, 0) catch return 1,
+        error.FileNotFound => ctx.gpa.alloc(u8, 0) catch return cli.oom(ctx, 1),
         else => {
             cli.warn(ctx, "{f}: {s}", .{ cli.quotef(path), cli.errText(e) });
             return 1;

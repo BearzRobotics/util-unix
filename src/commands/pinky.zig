@@ -22,7 +22,7 @@ pub fn main(ctx: cli.Context) u8 {
         const a: []const u8 = a_z;
         if (only_operands or a.len < 2 or a[0] != '-') {
             if (cli.posixlyCorrect(ctx)) only_operands = true;
-            users.append(ctx.gpa, a) catch return 1;
+            users.append(ctx.gpa, a) catch return cli.oom(ctx, 1);
             continue;
         }
         if (std.mem.eql(u8, a, "--")) {
@@ -102,7 +102,7 @@ pub fn main(ctx: cli.Context) u8 {
     } else {
         // only a missing file means that nobody is logged in
         const data = uu.utmp.load(ctx.io, ctx.gpa, uu.utmp.default_path) catch |e| switch (e) {
-            error.FileNotFound => ctx.gpa.alloc(u8, 0) catch return 1,
+            error.FileNotFound => ctx.gpa.alloc(u8, 0) catch return cli.oom(ctx, 1),
             else => {
                 cli.warn(ctx, "{f}: {s}", .{ cli.quotef(uu.utmp.default_path), cli.errText(e) });
                 return 1;

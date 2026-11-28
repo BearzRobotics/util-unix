@@ -38,7 +38,7 @@ pub fn main(ctx: cli.Context) u8 {
         const a: []const u8 = ctx.args[i];
         if (only_operands or a.len < 2 or a[0] != '-') {
             if (cli.posixlyCorrect(ctx)) only_operands = true;
-            operands.append(ctx.gpa, a) catch return oom(ctx);
+            operands.append(ctx.gpa, a) catch return cli.oom(ctx, 1);
             continue;
         }
         if (std.mem.eql(u8, a, "--")) {
@@ -94,8 +94,8 @@ pub fn main(ctx: cli.Context) u8 {
             'L' => p.traversal = .logical,
             'P' => p.traversal = .physical,
             'r', 'w', 'x', 'X', 's', 't', 'u', 'g', 'o', 'a', ',', '+', '=', '0'...'7' => {
-                if (option_mode.items.len > 0) option_mode.append(ctx.gpa, ',') catch return oom(ctx);
-                option_mode.appendSlice(ctx.gpa, a) catch return oom(ctx);
+                if (option_mode.items.len > 0) option_mode.append(ctx.gpa, ',') catch return cli.oom(ctx, 1);
+                option_mode.appendSlice(ctx.gpa, a) catch return cli.oom(ctx, 1);
                 break;
             },
             else => {
@@ -177,7 +177,7 @@ pub fn main(ctx: cli.Context) u8 {
             status = 1;
             continue;
         }
-        const ok = cm.run(ctx.io, ctx.gpa, f, opts) catch return oom(ctx);
+        const ok = cm.run(ctx.io, ctx.gpa, f, opts) catch return cli.oom(ctx, 1);
         if (!ok) status = 1;
     }
     if (rep.write_error) |e| {
@@ -185,11 +185,6 @@ pub fn main(ctx: cli.Context) u8 {
         status = 1;
     }
     return status;
-}
-
-fn oom(ctx: cli.Context) u8 {
-    cli.warn(ctx, "memory exhausted", .{});
-    return 1;
 }
 
 /// Formats engine events as GNU chmod's messages: diagnostics on standard

@@ -164,7 +164,7 @@ pub fn main(ctx: cli.Context) u8 {
         return 125;
     };
 
-    const argv = ctx.gpa.alloc([]const u8, rest.len) catch return 125;
+    const argv = ctx.gpa.alloc([]const u8, rest.len) catch return cli.oom(ctx, 125);
     defer ctx.gpa.free(argv);
     for (rest, 0..) |r, k| argv[k] = r;
     const err = std.process.replace(ctx.io, .{ .argv = argv, .exe = .detect, .environ_map = ctx.environ });

@@ -35,7 +35,7 @@ pub fn main(ctx: cli.Context) u8 {
         const a: []const u8 = ctx.args[i];
         if (only_operands or a.len < 2 or a[0] != '-') {
             if (cli.posixlyCorrect(ctx)) only_operands = true;
-            operands.append(ctx.gpa, a) catch return 1;
+            operands.append(ctx.gpa, a) catch return cli.oom(ctx, 1);
             continue;
         }
         if (std.mem.eql(u8, a, "--")) {

@@ -43,13 +43,8 @@ pub fn main(ctx: cli.Context, comptime mode: Mode) u8 {
     var p: Parsed = .{};
     var operands: std.ArrayList([]const u8) = .empty;
     defer operands.deinit(ctx.gpa);
-    if (parseArgs(ctx, mode, &p, &operands) catch return oom(ctx)) |stop| return stop.status;
-    return execute(ctx, mode, &p, operands.items) catch oom(ctx);
-}
-
-fn oom(ctx: cli.Context) u8 {
-    cli.warn(ctx, "memory exhausted", .{});
-    return 1;
+    if (parseArgs(ctx, mode, &p, &operands) catch return cli.oom(ctx, 1)) |stop| return stop.status;
+    return execute(ctx, mode, &p, operands.items) catch cli.oom(ctx, 1);
 }
 
 fn parseArgs(ctx: cli.Context, comptime mode: Mode, p: *Parsed, operands: *std.ArrayList([]const u8)) std.mem.Allocator.Error!?Stop {

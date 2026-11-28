@@ -384,6 +384,13 @@ pub fn badLongPlain(ctx: Context, arg: []const u8, names: []const []const u8, m:
     }
 }
 
+/// Say that memory ran out and return `status`, the command's status for a
+/// failure of its own. No command may stop for that without a word.
+pub fn oom(ctx: Context, status: u8) u8 {
+    warn(ctx, "memory exhausted", .{});
+    return status;
+}
+
 /// A string as GNU `quote()` prints it in messages such as "'abc' is not a
 /// valid number": single-quoted with C escapes (\\ for a backslash, \' for a
 /// quote, \a \b \t \n \v \f \r, and three-digit octal for other control

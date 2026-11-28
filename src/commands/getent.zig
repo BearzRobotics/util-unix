@@ -28,7 +28,7 @@ pub fn main(ctx: cli.Context) u8 {
     while (i < args.len) : (i += 1) {
         const a: []const u8 = args[i];
         if (only_operands or a.len < 2 or a[0] != '-') {
-            operands.append(ctx.gpa, a) catch return oom(ctx);
+            operands.append(ctx.gpa, a) catch return cli.oom(ctx, 1);
             continue;
         }
         if (std.mem.eql(u8, a, "--")) {
@@ -152,11 +152,6 @@ fn query(ctx: cli.Context, db: uu.Database, key: ?[]const u8, stdout: *Io.File.W
 fn badOption(ctx: cli.Context, comptime fmt: []const u8, args: anytype) u8 {
     cli.warn(ctx, fmt ++ "\n" ++ try_help, args);
     return 64;
-}
-
-fn oom(ctx: cli.Context) u8 {
-    cli.warn(ctx, "memory exhausted", .{});
-    return 1;
 }
 
 const usage_text = "Usage: getent [-Ai?V] [-s CONFIG] [--no-addrconfig] [--no-idn]\n" ++
