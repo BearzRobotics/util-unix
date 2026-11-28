@@ -17,7 +17,14 @@ const cli = @import("../cli.zig");
 
 const Style = enum { changed, all, save };
 
-const long_names = [_][]const u8{ "all", "save", "file", "help", "version" };
+const Option = enum { all, save, file, help, version };
+const long_options = [_]cli.Long(Option){
+    .{ .name = "all", .tag = .all },
+    .{ .name = "save", .tag = .save },
+    .{ .name = "file", .tag = .file, .value = true },
+    .{ .name = "help", .tag = .help },
+    .{ .name = "version", .tag = .version },
+};
 
 pub fn main(ctx: cli.Context) u8 {
     var style: Style = .changed;
@@ -40,36 +47,28 @@ pub fn main(ctx: cli.Context) u8 {
             continue;
         }
         if (a[1] == '-') {
-            const eq = std.mem.indexOfScalar(u8, a, '=');
-            const m = cli.matchLong(a[2 .. eq orelse a.len], &long_names);
-            const k = switch (m) {
-                .found => |k| k,
-                else => {
+            const option = switch (cli.longOption(Option, &long_options, ctx.args, &i)) {
+                .option => |o| o,
+                // an option that takes no value was given one
+                .unwanted_value => {
+                    _ = invalidArgument(ctx, a);
+                    return 1;
+                },
+                // no option of ours, or --file with nothing after it: a setting
+                .unknown, .ambiguous, .missing_value => {
                     settings.append(ctx.gpa, a) catch return cli.oom(ctx, 1);
                     continue;
                 },
             };
-            // --all and --save take no value
-            if (k < 2 and eq != null) {
-                _ = invalidArgument(ctx, a);
-                return 1;
-            }
-            switch (k) {
-                0 => seen_all = true,
-                1 => seen_save = true,
-                2 => {
+            switch (option.tag) {
+                .all => seen_all = true,
+                .save => seen_save = true,
+                .file => {
                     if (device != null) return oneDevice(ctx);
-                    if (eq) |e| {
-                        device = a[e + 1 ..];
-                    } else if (i + 1 < ctx.args.len) {
-                        i += 1;
-                        device = ctx.args[i];
-                    } else {
-                        settings.append(ctx.gpa, a) catch return cli.oom(ctx, 1);
-                    }
+                    device = option.value;
                 },
-                3 => return if (cli.writeStdout(ctx, help_text)) 0 else 1,
-                else => return if (cli.printVersion(ctx)) 0 else 1,
+                .help => return if (cli.writeStdout(ctx, help_text)) 0 else 1,
+                .version => return if (cli.printVersion(ctx)) 0 else 1,
             }
             continue;
         }

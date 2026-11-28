@@ -10,13 +10,23 @@ const uu = @import("util_unix");
 const chcon = uu.chcon;
 const cli = @import("../cli.zig");
 
-const long_names = [_][]const u8{
-    "dereference", "no-dereference", "no-preserve-root", "preserve-root", "recursive",
-    "reference",   "verbose",        "user",             "role",          "type",
-    "range",       "help",           "version",
+const Opt = enum { dereference, no_dereference, no_preserve_root, preserve_root, recursive, reference, verbose, user, role, type, range, help, version };
+const long_options = [_]cli.Long(Opt){
+    .{ .name = "dereference", .tag = .dereference },
+    .{ .name = "no-dereference", .tag = .no_dereference },
+    .{ .name = "no-preserve-root", .tag = .no_preserve_root },
+    .{ .name = "preserve-root", .tag = .preserve_root },
+    .{ .name = "recursive", .tag = .recursive },
+    .{ .name = "reference", .tag = .reference, .value = true },
+    .{ .name = "verbose", .tag = .verbose },
+    .{ .name = "user", .tag = .user, .value = true },
+    .{ .name = "role", .tag = .role, .value = true },
+    .{ .name = "type", .tag = .type, .value = true },
+    .{ .name = "range", .tag = .range, .value = true },
+    .{ .name = "help", .tag = .help },
+    .{ .name = "version", .tag = .version },
 };
 
-const Opt = enum { dereference, no_dereference, no_preserve_root, preserve_root, recursive, reference, verbose, user, role, type, range, help, version };
 
 pub fn main(ctx: cli.Context) u8 {
     var recurse = false;
@@ -43,31 +53,16 @@ pub fn main(ctx: cli.Context) u8 {
             continue;
         }
         if (a[1] == '-') {
-            const eq = std.mem.indexOfScalar(u8, a, '=');
-            const m = cli.matchLong(a[2 .. eq orelse a.len], &long_names);
-            const k = switch (m) {
-                .found => |k| k,
+            const result = cli.longOption(Opt, &long_options, ctx.args, &i);
+            const option = switch (result) {
+                .option => |o| o,
                 else => {
-                    cli.badLong(ctx, a, &long_names, m);
+                    cli.badLongOption(ctx, a, &long_options, result);
                     return 1;
                 },
             };
-            const opt: Opt = @fromBackingInt(@intCast(k));
-            const takes = opt == .reference or opt == .user or opt == .role or opt == .type or opt == .range;
-            var value: ?[]const u8 = if (eq) |e| a[e + 1 ..] else null;
-            if (!takes and value != null) {
-                cli.warn(ctx, "option '--{s}' doesn't allow an argument\nTry '{s} --help' for more information.", .{ long_names[k], ctx.name });
-                return 1;
-            }
-            if (takes and value == null) {
-                i += 1;
-                if (i >= ctx.args.len) {
-                    cli.warn(ctx, "option '--{s}' requires an argument\nTry '{s} --help' for more information.", .{ long_names[k], ctx.name });
-                    return 1;
-                }
-                value = ctx.args[i];
-            }
-            switch (opt) {
+            const value = option.value;
+            switch (option.tag) {
                 .dereference => dereference = true,
                 .no_dereference => dereference = false,
                 .no_preserve_root => preserve_root = false,

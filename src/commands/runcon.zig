@@ -20,7 +20,16 @@ const uu = @import("util_unix");
 const sel = uu.selinux;
 const cli = @import("../cli.zig");
 
-const long_names = [_][]const u8{ "compute", "type", "user", "role", "range", "help", "version" };
+const Option = enum { compute, type, user, role, range, help, version };
+const long_options = [_]cli.Long(Option){
+    .{ .name = "compute", .tag = .compute },
+    .{ .name = "type", .tag = .type, .value = true },
+    .{ .name = "user", .tag = .user, .value = true },
+    .{ .name = "role", .tag = .role, .value = true },
+    .{ .name = "range", .tag = .range, .value = true },
+    .{ .name = "help", .tag = .help },
+    .{ .name = "version", .tag = .version },
+};
 
 pub fn main(ctx: cli.Context) u8 {
     var compute = false;
@@ -36,37 +45,22 @@ pub fn main(ctx: cli.Context) u8 {
             break;
         }
         if (a[1] == '-') {
-            const eq = std.mem.indexOfScalar(u8, a, '=');
-            const m = cli.matchLong(a[2 .. eq orelse a.len], &long_names);
-            const k = switch (m) {
-                .found => |k| k,
+            const result = cli.longOption(Option, &long_options, ctx.args, &i);
+            const option = switch (result) {
+                .option => |o| o,
                 else => {
-                    cli.badLong(ctx, a, &long_names, m);
+                    cli.badLongOption(ctx, a, &long_options, result);
                     return 125;
                 },
             };
-            const takes = k >= 1 and k <= 4;
-            var value: ?[]const u8 = if (eq) |e| a[e + 1 ..] else null;
-            if (!takes and value != null) {
-                cli.warn(ctx, "option '--{s}' doesn't allow an argument\nTry '{s} --help' for more information.", .{ long_names[k], ctx.name });
-                return 125;
-            }
-            if (takes and value == null) {
-                i += 1;
-                if (i >= ctx.args.len) {
-                    cli.warn(ctx, "option '--{s}' requires an argument\nTry '{s} --help' for more information.", .{ long_names[k], ctx.name });
-                    return 125;
-                }
-                value = ctx.args[i];
-            }
-            switch (k) {
-                0 => compute = true,
-                1 => comps.type = value,
-                2 => comps.user = value,
-                3 => comps.role = value,
-                4 => comps.range = value,
-                5 => return if (cli.writeStdout(ctx, help_text)) 0 else 125,
-                else => return if (cli.printVersion(ctx)) 0 else 125,
+            switch (option.tag) {
+                .compute => compute = true,
+                .type => comps.type = option.value,
+                .user => comps.user = option.value,
+                .role => comps.role = option.value,
+                .range => comps.range = option.value,
+                .help => return if (cli.writeStdout(ctx, help_text)) 0 else 125,
+                .version => return if (cli.printVersion(ctx)) 0 else 125,
             }
             continue;
         }

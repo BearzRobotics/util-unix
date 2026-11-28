@@ -12,7 +12,19 @@ const uu = @import("util_unix");
 const cli = @import("../cli.zig");
 const shared = @import("../identity_cli.zig");
 
-const long_names = [_][]const u8{ "context", "group", "groups", "name", "real", "user", "zero", "json", "help", "version" };
+const Option = enum { context, group, groups, name, real, user, zero, json, help, version };
+const long_options = [_]cli.Long(Option){
+    .{ .name = "context", .tag = .context },
+    .{ .name = "group", .tag = .group },
+    .{ .name = "groups", .tag = .groups },
+    .{ .name = "name", .tag = .name },
+    .{ .name = "real", .tag = .real },
+    .{ .name = "user", .tag = .user },
+    .{ .name = "zero", .tag = .zero },
+    .{ .name = "json", .tag = .json },
+    .{ .name = "help", .tag = .help },
+    .{ .name = "version", .tag = .version },
+};
 
 pub fn main(ctx: cli.Context) u8 {
     var user = false;
@@ -26,8 +38,9 @@ pub fn main(ctx: cli.Context) u8 {
     var users: std.ArrayList([]const u8) = .empty;
     defer users.deinit(ctx.gpa);
     var only_operands = false;
-    for (ctx.args) |a_z| {
-        const a: []const u8 = a_z;
+    var i: usize = 0;
+    while (i < ctx.args.len) : (i += 1) {
+        const a: []const u8 = ctx.args[i];
         if (only_operands or a.len < 2 or a[0] != '-') {
             if (cli.posixlyCorrect(ctx)) only_operands = true;
             users.append(ctx.gpa, a) catch return cli.oom(ctx, 1);
@@ -38,30 +51,25 @@ pub fn main(ctx: cli.Context) u8 {
             continue;
         }
         if (a[1] == '-') {
-            const eq = std.mem.indexOfScalar(u8, a, '=');
-            const m = cli.matchLong(a[2 .. eq orelse a.len], &long_names);
-            const k = switch (m) {
-                .found => |k| k,
+            const result = cli.longOption(Option, &long_options, ctx.args, &i);
+            const option = switch (result) {
+                .option => |o| o,
                 else => {
-                    cli.badLong(ctx, a, &long_names, m);
+                    cli.badLongOption(ctx, a, &long_options, result);
                     return 1;
                 },
             };
-            if (eq != null) {
-                cli.warn(ctx, "option '--{s}' doesn't allow an argument\nTry '{s} --help' for more information.", .{ long_names[k], ctx.name });
-                return 1;
-            }
-            switch (k) {
-                0 => context = true,
-                1 => group = true,
-                2 => groups = true,
-                3 => names = true,
-                4 => real = true,
-                5 => user = true,
-                6 => zero = true,
-                7 => as_json = true,
-                8 => return if (cli.writeStdout(ctx, help_text)) 0 else 1,
-                else => return if (cli.printVersion(ctx)) 0 else 1,
+            switch (option.tag) {
+                .context => context = true,
+                .group => group = true,
+                .groups => groups = true,
+                .name => names = true,
+                .real => real = true,
+                .user => user = true,
+                .zero => zero = true,
+                .json => as_json = true,
+                .help => return if (cli.writeStdout(ctx, help_text)) 0 else 1,
+                .version => return if (cli.printVersion(ctx)) 0 else 1,
             }
             continue;
         }

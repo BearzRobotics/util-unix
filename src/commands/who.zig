@@ -12,13 +12,28 @@ const Io = std.Io;
 const uu = @import("util_unix");
 const cli = @import("../cli.zig");
 
-const long_names = [_][]const u8{
-    "all",      "boot",  "dead", "heading", "login",   "lookup",   "process", "count",
-    "runlevel", "short", "time", "mesg",    "message", "writable", "users",   "json",
-    "help",     "version",
+const Option = enum { all, boot, dead, heading, login, lookup, process, count, runlevel, short, time, mesg, users, json, help, version };
+const long_options = [_]cli.Long(Option){
+    .{ .name = "all", .tag = .all },
+    .{ .name = "boot", .tag = .boot },
+    .{ .name = "dead", .tag = .dead },
+    .{ .name = "heading", .tag = .heading },
+    .{ .name = "login", .tag = .login },
+    .{ .name = "lookup", .tag = .lookup },
+    .{ .name = "process", .tag = .process },
+    .{ .name = "count", .tag = .count },
+    .{ .name = "runlevel", .tag = .runlevel },
+    .{ .name = "short", .tag = .short },
+    .{ .name = "time", .tag = .time },
+    .{ .name = "mesg", .tag = .mesg },
+    .{ .name = "message", .tag = .mesg },
+    .{ .name = "writable", .tag = .mesg },
+    .{ .name = "users", .tag = .users },
+    .{ .name = "json", .tag = .json },
+    .{ .name = "help", .tag = .help },
+    .{ .name = "version", .tag = .version },
 };
 /// Equal for the names that are one option: "mesg", "message", "writable".
-const long_meaning = [long_names.len]u8{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 11, 11, 14, 15, 16, 17 };
 
 pub fn main(ctx: cli.Context) u8 {
     var o: uu.who.Options = .{ .now = 0 };
@@ -28,8 +43,9 @@ pub fn main(ctx: cli.Context) u8 {
     var n_operands: usize = 0;
     var only_operands = false;
 
-    for (ctx.args) |a_z| {
-        const a: []const u8 = a_z;
+    var i: usize = 0;
+    while (i < ctx.args.len) : (i += 1) {
+        const a: []const u8 = ctx.args[i];
         if (only_operands or a.len < 2 or a[0] != '-') {
             if (cli.posixlyCorrect(ctx)) only_operands = true;
             if (n_operands < 3) operands[n_operands] = a;
@@ -41,36 +57,31 @@ pub fn main(ctx: cli.Context) u8 {
             continue;
         }
         if (a[1] == '-') {
-            const eq = std.mem.indexOfScalar(u8, a, '=');
-            const m = cli.matchLongSynonyms(a[2 .. eq orelse a.len], &long_names, &long_meaning);
-            const k = switch (m) {
-                .found => |k| k,
+            const result = cli.longOption(Option, &long_options, ctx.args, &i);
+            const option = switch (result) {
+                .option => |found| found,
                 else => {
-                    cli.badLong(ctx, a, &long_names, m);
+                    cli.badLongOption(ctx, a, &long_options, result);
                     return 1;
                 },
             };
-            if (eq != null) {
-                cli.warn(ctx, "option '--{s}' doesn't allow an argument\nTry '{s} --help' for more information.", .{ long_names[k], ctx.name });
-                return 1;
-            }
-            switch (k) {
-                0 => all(&o),
-                1 => o.boot = true,
-                2 => dead(&o),
-                3 => heading = true,
-                4 => login(&o),
-                5 => {},
-                6 => o.init_spawn = true,
-                7 => o.count = true,
-                8 => runlevel(&o),
-                9 => o.short = true,
-                10 => o.clock_change = true,
-                11, 12, 13 => o.include_mesg = true,
-                14 => users(&o),
-                15 => as_json = true,
-                16 => return if (cli.writeStdout(ctx, help_text)) 0 else 1,
-                else => return if (cli.printVersion(ctx)) 0 else 1,
+            switch (option.tag) {
+                .all => all(&o),
+                .boot => o.boot = true,
+                .dead => dead(&o),
+                .heading => heading = true,
+                .login => login(&o),
+                .lookup => {},
+                .process => o.init_spawn = true,
+                .count => o.count = true,
+                .runlevel => runlevel(&o),
+                .short => o.short = true,
+                .time => o.clock_change = true,
+                .mesg => o.include_mesg = true,
+                .users => users(&o),
+                .json => as_json = true,
+                .help => return if (cli.writeStdout(ctx, help_text)) 0 else 1,
+                .version => return if (cli.printVersion(ctx)) 0 else 1,
             }
             continue;
         }

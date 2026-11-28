@@ -391,6 +391,96 @@ pub fn oom(ctx: Context, status: u8) u8 {
     return status;
 }
 
+/// One of a command's long options. Names with the same tag mean the same.
+pub fn Long(comptime Tag: type) type {
+    return struct { name: []const u8, tag: Tag, value: bool = false };
+}
+
+/// The names of a table of long options, for messages.
+pub fn longNames(comptime table: anytype) [table.len][]const u8 {
+    var names: [table.len][]const u8 = undefined;
+    for (table, 0..) |o, i| names[i] = o.name;
+    return names;
+}
+
+/// What a "--name" or "--name=value" argument turned out to be.
+pub fn LongResult(comptime Tag: type) type {
+    return union(enum) {
+        /// `value` is set exactly when the option takes one.
+        option: struct { tag: Tag, value: ?[]const u8 },
+        unknown,
+        ambiguous,
+        /// "=value" on an option that takes none; the option's full name.
+        unwanted_value: []const u8,
+        /// The option takes a value and there is none; its full name.
+        missing_value: []const u8,
+    };
+}
+
+/// Match `args[i.*]`, which begins with "--", as getopt_long does: an exact
+/// name wins, otherwise a prefix that only options of one meaning share. A
+/// value that is not given with "=" is the next argument, and `i` moves to it.
+pub fn longOption(comptime Tag: type, comptime table: []const Long(Tag), args: anytype, i: *usize) LongResult(Tag) {
+    const names = comptime longNames(table);
+    const meanings = comptime blk: {
+        var m: [table.len]u8 = undefined;
+        for (table, 0..) |o, k| m[k] = @intCast(@backingInt(o.tag));
+        break :blk m;
+    };
+    const arg: []const u8 = args[i.*];
+    const eq = std.mem.indexOfScalar(u8, arg, '=');
+    const found = switch (matchLongSynonyms(arg[2 .. eq orelse arg.len], &names, &meanings)) {
+        .found => |k| table[k],
+        .none => return .unknown,
+        .ambiguous => return .ambiguous,
+    };
+    var value: ?[]const u8 = if (eq) |e| arg[e + 1 ..] else null;
+    if (!found.value and value != null) return .{ .unwanted_value = found.name };
+    if (found.value and value == null) {
+        if (i.* + 1 >= args.len) return .{ .missing_value = found.name };
+        i.* += 1;
+        value = args[i.*];
+    }
+    return .{ .option = .{ .tag = found.tag, .value = value } };
+}
+
+/// GNU's message for a `longOption` result that is not an option.
+pub fn badLongOption(ctx: Context, arg: []const u8, comptime table: anytype, result: anytype) void {
+    const names = comptime longNames(table);
+    switch (result) {
+        .option => unreachable,
+        .unknown => unrecognizedLong(ctx, arg),
+        .ambiguous => ambiguousLong(ctx, arg, &names),
+        .unwanted_value => |name| warn(ctx, "option '--{s}' doesn't allow an argument\nTry '{s} --help' for more information.", .{ name, ctx.name }),
+        .missing_value => |name| warn(ctx, "option '--{s}' requires an argument\nTry '{s} --help' for more information.", .{ name, ctx.name }),
+    }
+}
+
+test "long options: abbreviations, synonyms and values" {
+    const t = std.testing;
+    const Tag = enum { quiet, file, verbose, version };
+    const table = &[_]Long(Tag){
+        .{ .name = "quiet", .tag = .quiet },     .{ .name = "quieter", .tag = .quiet },
+        .{ .name = "file", .tag = .file, .value = true }, .{ .name = "verbose", .tag = .verbose },
+        .{ .name = "version", .tag = .version },
+    };
+    const Case = struct { args: []const []const u8, want: LongResult(Tag), used: usize = 0 };
+    const cases = [_]Case{
+        .{ .args = &.{"--qui"}, .want = .{ .option = .{ .tag = .quiet, .value = null } } },
+        .{ .args = &.{"--ver"}, .want = .ambiguous },
+        .{ .args = &.{"--bogus"}, .want = .unknown },
+        .{ .args = &.{"--quiet=1"}, .want = .{ .unwanted_value = "quiet" } },
+        .{ .args = &.{"--fi"}, .want = .{ .missing_value = "file" } },
+        .{ .args = &.{"--file="}, .want = .{ .option = .{ .tag = .file, .value = "" } } },
+        .{ .args = &.{ "--file", "--quiet" }, .want = .{ .option = .{ .tag = .file, .value = "--quiet" } }, .used = 1 },
+    };
+    for (cases) |c| {
+        var i: usize = 0;
+        try t.expectEqualDeep(c.want, longOption(Tag, table, c.args, &i));
+        try t.expectEqual(c.used, i);
+    }
+}
+
 /// A string as GNU `quote()` prints it in messages such as "'abc' is not a
 /// valid number": single-quoted with C escapes (\\ for a backslash, \' for a
 /// quote, \a \b \t \n \v \f \r, and three-digit octal for other control

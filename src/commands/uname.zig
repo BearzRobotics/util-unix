@@ -8,14 +8,32 @@ const Io = std.Io;
 const uu = @import("util_unix");
 const cli = @import("../cli.zig");
 
-const long_names = [_][]const u8{ "all", "kernel-name", "nodename", "kernel-release", "kernel-version", "machine", "processor", "hardware-platform", "operating-system", "json", "help", "version", "sysname", "release" };
+const Option = enum { all, kernel_name, nodename, kernel_release, kernel_version, machine, processor, hardware_platform, operating_system, json, help, version };
+// "sysname" and "release" are obsolete names GNU still takes and does not list
+const long_options = [_]cli.Long(Option){
+    .{ .name = "all", .tag = .all },
+    .{ .name = "kernel-name", .tag = .kernel_name },
+    .{ .name = "nodename", .tag = .nodename },
+    .{ .name = "kernel-release", .tag = .kernel_release },
+    .{ .name = "kernel-version", .tag = .kernel_version },
+    .{ .name = "machine", .tag = .machine },
+    .{ .name = "processor", .tag = .processor },
+    .{ .name = "hardware-platform", .tag = .hardware_platform },
+    .{ .name = "operating-system", .tag = .operating_system },
+    .{ .name = "json", .tag = .json },
+    .{ .name = "help", .tag = .help },
+    .{ .name = "version", .tag = .version },
+    .{ .name = "sysname", .tag = .kernel_name },
+    .{ .name = "release", .tag = .kernel_release },
+};
 
 pub fn main(ctx: cli.Context) u8 {
     var want: uu.uname.Fields = .{};
     var only_operands = false;
     var as_json = false;
-    for (ctx.args) |a_z| {
-        const a: []const u8 = a_z;
+    var i: usize = 0;
+    while (i < ctx.args.len) : (i += 1) {
+        const a: []const u8 = ctx.args[i];
         if (only_operands or a.len < 2 or a[0] != '-') {
             cli.warn(ctx, "extra operand {f}\nTry '{s} --help' for more information.", .{ cli.quoteaf(a), ctx.name });
             return 1;
@@ -25,35 +43,27 @@ pub fn main(ctx: cli.Context) u8 {
             continue;
         }
         if (a[1] == '-') {
-            const eq = std.mem.indexOfScalar(u8, a, '=');
-            const m = cli.matchLong(a[2 .. eq orelse a.len], &long_names);
-            const k = switch (m) {
-                .found => |k| k,
+            const result = cli.longOption(Option, &long_options, ctx.args, &i);
+            const option = switch (result) {
+                .option => |o| o,
                 else => {
-                    cli.badLong(ctx, a, &long_names, m);
+                    cli.badLongOption(ctx, a, &long_options, result);
                     return 1;
                 },
             };
-            if (eq != null) {
-                cli.warn(ctx, "option '--{s}' doesn't allow an argument\nTry '{s} --help' for more information.", .{ long_names[k], ctx.name });
-                return 1;
-            }
-            switch (k) {
-                0 => want = .all,
-                1 => want.kernel_name = true,
-                2 => want.nodename = true,
-                3 => want.kernel_release = true,
-                4 => want.kernel_version = true,
-                5 => want.machine = true,
-                6 => want.processor = true,
-                7 => want.hardware_platform = true,
-                8 => want.operating_system = true,
-                9 => as_json = true,
-                10 => return if (cli.writeStdout(ctx, help_text)) 0 else 1,
-                // obsolete names GNU still takes and does not list
-                12 => want.kernel_name = true,
-                13 => want.kernel_release = true,
-                else => return if (cli.printVersion(ctx)) 0 else 1,
+            switch (option.tag) {
+                .all => want = .all,
+                .kernel_name => want.kernel_name = true,
+                .nodename => want.nodename = true,
+                .kernel_release => want.kernel_release = true,
+                .kernel_version => want.kernel_version = true,
+                .machine => want.machine = true,
+                .processor => want.processor = true,
+                .hardware_platform => want.hardware_platform = true,
+                .operating_system => want.operating_system = true,
+                .json => as_json = true,
+                .help => return if (cli.writeStdout(ctx, help_text)) 0 else 1,
+                .version => return if (cli.printVersion(ctx)) 0 else 1,
             }
             continue;
         }

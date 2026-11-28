@@ -13,7 +13,15 @@ const Io = std.Io;
 const uu = @import("util_unix").getent;
 const cli = @import("../cli.zig");
 
-const long_names = [_][]const u8{ "no-addrconfig", "no-idn", "service", "help", "usage", "version" };
+const Option = enum { no_addrconfig, no_idn, service, help, usage, version };
+const long_options = [_]cli.Long(Option){
+    .{ .name = "no-addrconfig", .tag = .no_addrconfig },
+    .{ .name = "no-idn", .tag = .no_idn },
+    .{ .name = "service", .tag = .service, .value = true },
+    .{ .name = "help", .tag = .help },
+    .{ .name = "usage", .tag = .usage },
+    .{ .name = "version", .tag = .version },
+};
 
 const try_help = "Try `getent --help' or `getent --usage' for more information.";
 
@@ -36,28 +44,23 @@ pub fn main(ctx: cli.Context) u8 {
             continue;
         }
         if (a[1] == '-') {
-            const eq = std.mem.indexOfScalar(u8, a, '=');
-            const idx = switch (cli.matchLong(a[2 .. eq orelse a.len], &long_names)) {
-                .found => |k| k,
-                .ambiguous => return badOption(ctx, "option '{s}' is ambiguous", .{a}),
-                .none => return badOption(ctx, "unrecognized option '{s}'", .{a}),
-            };
-            // only --service takes a value
-            if (idx != 2 and eq != null) return badOption(ctx, "option '--{s}' doesn't allow an argument", .{long_names[idx]});
-            switch (idx) {
-                0, 1 => {},
-                2 => {
-                    if (eq) |e| {
-                        service = a[e + 1 ..];
-                    } else {
-                        i += 1;
-                        if (i >= args.len) return badOption(ctx, "option '--service' requires an argument", .{});
-                        service = args[i];
-                    }
+            const result = cli.longOption(Option, &long_options, args, &i);
+            const option = switch (result) {
+                .option => |o| o,
+                else => return switch (result) {
+                    .option => unreachable,
+                    .ambiguous => badOption(ctx, "option '{s}' is ambiguous", .{a}),
+                    .unknown => badOption(ctx, "unrecognized option '{s}'", .{a}),
+                    .unwanted_value => |name| badOption(ctx, "option '--{s}' doesn't allow an argument", .{name}),
+                    .missing_value => |name| badOption(ctx, "option '--{s}' requires an argument", .{name}),
                 },
-                3 => return if (cli.writeStdout(ctx, help_text)) 0 else 1,
-                4 => return if (cli.writeStdout(ctx, usage_text)) 0 else 1,
-                else => return if (cli.printVersion(ctx)) 0 else 1,
+            };
+            switch (option.tag) {
+                .no_addrconfig, .no_idn => {},
+                .service => service = option.value,
+                .help => return if (cli.writeStdout(ctx, help_text)) 0 else 1,
+                .usage => return if (cli.writeStdout(ctx, usage_text)) 0 else 1,
+                .version => return if (cli.printVersion(ctx)) 0 else 1,
             }
             continue;
         }

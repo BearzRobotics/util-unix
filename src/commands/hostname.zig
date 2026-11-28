@@ -16,9 +16,22 @@ const cli = @import("../cli.zig");
 
 const Show = enum { name, alias, all_fqdns, domain, fqdn, ip, all_ips, short, yp };
 
-const long_names = [_][]const u8{
-    "alias",      "all-fqdns",        "boot",  "domain", "fqdn", "long",    "file",
-    "ip-address", "all-ip-addresses", "short", "yp",     "nis",  "version", "help",
+const Option = enum { alias, all_fqdns, boot, domain, fqdn, file, ip_address, all_ip_addresses, short, yp, version, help };
+const long_options = [_]cli.Long(Option){
+    .{ .name = "alias", .tag = .alias },
+    .{ .name = "all-fqdns", .tag = .all_fqdns },
+    .{ .name = "boot", .tag = .boot },
+    .{ .name = "domain", .tag = .domain },
+    .{ .name = "fqdn", .tag = .fqdn },
+    .{ .name = "long", .tag = .fqdn },
+    .{ .name = "file", .tag = .file, .value = true },
+    .{ .name = "ip-address", .tag = .ip_address },
+    .{ .name = "all-ip-addresses", .tag = .all_ip_addresses },
+    .{ .name = "short", .tag = .short },
+    .{ .name = "yp", .tag = .yp },
+    .{ .name = "nis", .tag = .yp },
+    .{ .name = "version", .tag = .version },
+    .{ .name = "help", .tag = .help },
 };
 
 pub fn main(ctx: cli.Context) u8 {
@@ -42,42 +55,32 @@ pub fn main(ctx: cli.Context) u8 {
             continue;
         }
         if (a[1] == '-') {
-            const eq = std.mem.indexOfScalar(u8, a, '=');
-            const m = cli.matchLong(a[2 .. eq orelse a.len], &long_names);
-            const k = switch (m) {
-                .found => |k| k,
+            const result = cli.longOption(Option, &long_options, ctx.args, &i);
+            const option = switch (result) {
+                .option => |o| o,
                 else => {
-                    cli.badLongPlain(ctx, a, &long_names, m);
+                    switch (result) {
+                        .option => unreachable,
+                        .unknown, .ambiguous => cli.badLongPlain(ctx, a, &cli.longNames(&long_options), if (result == .ambiguous) .ambiguous else .none),
+                        .unwanted_value => |name| cli.warn(ctx, "option '--{s}' doesn't allow an argument", .{name}),
+                        .missing_value => |name| cli.warn(ctx, "option '--{s}' requires an argument", .{name}),
+                    }
                     return usage(ctx, true);
                 },
             };
-            // only --file takes a value
-            if (k != 6 and eq != null) {
-                cli.warn(ctx, "option '--{s}' doesn't allow an argument", .{long_names[k]});
-                return usage(ctx, true);
-            }
-            switch (k) {
-                0 => show = .alias,
-                1 => show = .all_fqdns,
-                2 => boot = true,
-                3 => show = .domain,
-                4, 5 => show = .fqdn,
-                6 => {
-                    file = if (eq) |e| a[e + 1 ..] else blk: {
-                        i += 1;
-                        if (i >= ctx.args.len) {
-                            cli.warn(ctx, "option '--file' requires an argument", .{});
-                            return usage(ctx, true);
-                        }
-                        break :blk ctx.args[i];
-                    };
-                },
-                7 => show = .ip,
-                8 => show = .all_ips,
-                9 => show = .short,
-                10, 11 => show = .yp,
-                12 => return if (cli.printVersion(ctx)) 0 else 1,
-                else => return help(ctx),
+            switch (option.tag) {
+                .alias => show = .alias,
+                .all_fqdns => show = .all_fqdns,
+                .boot => boot = true,
+                .domain => show = .domain,
+                .fqdn => show = .fqdn,
+                .file => file = option.value,
+                .ip_address => show = .ip,
+                .all_ip_addresses => show = .all_ips,
+                .short => show = .short,
+                .yp => show = .yp,
+                .version => return if (cli.printVersion(ctx)) 0 else 1,
+                .help => return help(ctx),
             }
             continue;
         }

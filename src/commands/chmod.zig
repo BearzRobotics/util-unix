@@ -12,7 +12,21 @@ const uu = @import("util_unix");
 const cm = uu.chmod;
 const cli = @import("../cli.zig");
 
-const long_names = [_][]const u8{ "changes", "silent", "quiet", "verbose", "dereference", "no-dereference", "no-preserve-root", "preserve-root", "reference", "recursive", "help", "version" };
+const Option = enum { changes, quiet, verbose, dereference, no_dereference, no_preserve_root, preserve_root, reference, recursive, help, version };
+const long_options = [_]cli.Long(Option){
+    .{ .name = "changes", .tag = .changes },
+    .{ .name = "silent", .tag = .quiet },
+    .{ .name = "quiet", .tag = .quiet },
+    .{ .name = "verbose", .tag = .verbose },
+    .{ .name = "dereference", .tag = .dereference },
+    .{ .name = "no-dereference", .tag = .no_dereference },
+    .{ .name = "no-preserve-root", .tag = .no_preserve_root },
+    .{ .name = "preserve-root", .tag = .preserve_root },
+    .{ .name = "reference", .tag = .reference, .value = true },
+    .{ .name = "recursive", .tag = .recursive },
+    .{ .name = "help", .tag = .help },
+    .{ .name = "version", .tag = .version },
+};
 
 const Parsed = struct {
     verbosity: cm.Verbosity = .off,
@@ -46,39 +60,26 @@ pub fn main(ctx: cli.Context) u8 {
             continue;
         }
         if (a[1] == '-') {
-            const eq = std.mem.indexOfScalar(u8, a, '=');
-            const m = cli.matchLong(a[2 .. eq orelse a.len], &long_names);
-            const k = switch (m) {
-                .found => |k| k,
+            const result = cli.longOption(Option, &long_options, ctx.args, &i);
+            const option = switch (result) {
+                .option => |o| o,
                 else => {
-                    cli.badLong(ctx, a, &long_names, m);
+                    cli.badLongOption(ctx, a, &long_options, result);
                     return 1;
                 },
             };
-            var value: ?[]const u8 = if (eq) |e| a[e + 1 ..] else null;
-            if (k == 8 and value == null) {
-                i += 1;
-                if (i >= ctx.args.len) {
-                    cli.warn(ctx, "option '--reference' requires an argument\nTry '{s} --help' for more information.", .{ctx.name});
-                    return 1;
-                }
-                value = ctx.args[i];
-            } else if (k != 8 and value != null) {
-                cli.warn(ctx, "option '--{s}' doesn't allow an argument\nTry '{s} --help' for more information.", .{ long_names[k], ctx.name });
-                return 1;
-            }
-            switch (k) {
-                0 => p.verbosity = .changes,
-                1, 2 => p.quiet = true,
-                3 => p.verbosity = .verbose,
-                4 => p.dereference = true,
-                5 => p.dereference = false,
-                6 => p.preserve_root = false,
-                7 => p.preserve_root = true,
-                8 => ref_file = value,
-                9 => p.recurse = true,
-                10 => return if (cli.writeStdout(ctx, help_text)) 0 else 1,
-                else => return if (cli.printVersion(ctx)) 0 else 1,
+            switch (option.tag) {
+                .changes => p.verbosity = .changes,
+                .quiet => p.quiet = true,
+                .verbose => p.verbosity = .verbose,
+                .dereference => p.dereference = true,
+                .no_dereference => p.dereference = false,
+                .no_preserve_root => p.preserve_root = false,
+                .preserve_root => p.preserve_root = true,
+                .reference => ref_file = option.value,
+                .recursive => p.recurse = true,
+                .help => return if (cli.writeStdout(ctx, help_text)) 0 else 1,
+                .version => return if (cli.printVersion(ctx)) 0 else 1,
             }
             continue;
         }

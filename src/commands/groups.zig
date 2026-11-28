@@ -10,12 +10,19 @@ const uu = @import("util_unix");
 const cli = @import("../cli.zig");
 const shared = @import("../identity_cli.zig");
 
+const Option = enum { help, version };
+const long_options = [_]cli.Long(Option){
+    .{ .name = "help", .tag = .help },
+    .{ .name = "version", .tag = .version },
+};
+
 pub fn main(ctx: cli.Context) u8 {
     var users: std.ArrayList([]const u8) = .empty;
     defer users.deinit(ctx.gpa);
     var only_operands = false;
-    for (ctx.args) |a_z| {
-        const a: []const u8 = a_z;
+    var i: usize = 0;
+    while (i < ctx.args.len) : (i += 1) {
+        const a: []const u8 = ctx.args[i];
         if (only_operands or a.len < 2 or a[0] != '-') {
             if (cli.posixlyCorrect(ctx)) only_operands = true;
             users.append(ctx.gpa, a) catch return cli.oom(ctx, 1);
@@ -26,13 +33,17 @@ pub fn main(ctx: cli.Context) u8 {
             continue;
         }
         if (a[1] == '-') {
-            const m = cli.matchLong(a[2..], &.{ "help", "version" });
-            switch (m) {
-                .found => |k| return if (k == 0) (if (cli.writeStdout(ctx, help_text)) 0 else 1) else if (cli.printVersion(ctx)) 0 else 1,
+            const result = cli.longOption(Option, &long_options, ctx.args, &i);
+            const option = switch (result) {
+                .option => |o| o,
                 else => {
-                    cli.badLong(ctx, a, &.{ "help", "version" }, m);
+                    cli.badLongOption(ctx, a, &long_options, result);
                     return 1;
                 },
+            };
+            switch (option.tag) {
+                .help => return if (cli.writeStdout(ctx, help_text)) 0 else 1,
+                .version => return if (cli.printVersion(ctx)) 0 else 1,
             }
         }
         cli.invalidShort(ctx, a[1]);

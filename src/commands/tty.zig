@@ -10,13 +10,20 @@ const Io = std.Io;
 const uu = @import("util_unix").tty;
 const cli = @import("../cli.zig");
 
-const long_names = [_][]const u8{ "silent", "quiet", "help", "version" };
+const Option = enum { silent, help, version };
+const long_options = [_]cli.Long(Option){
+    .{ .name = "silent", .tag = .silent },
+    .{ .name = "quiet", .tag = .silent },
+    .{ .name = "help", .tag = .help },
+    .{ .name = "version", .tag = .version },
+};
 
 pub fn main(ctx: cli.Context) u8 {
     var silent = false;
     var options = true;
-    for (ctx.args) |a_z| {
-        const a: []const u8 = a_z;
+    var i: usize = 0;
+    while (i < ctx.args.len) : (i += 1) {
+        const a: []const u8 = ctx.args[i];
         if (options and std.mem.eql(u8, a, "--")) {
             options = false;
             continue;
@@ -26,21 +33,18 @@ pub fn main(ctx: cli.Context) u8 {
             return 2;
         }
         if (a[1] == '-') {
-            const eq = std.mem.indexOfScalar(u8, a, '=');
-            const m = cli.matchLong(a[2 .. eq orelse a.len], &long_names);
-            switch (m) {
-                .found => |k| if (eq != null) {
-                    cli.warn(ctx, "option '--{s}' doesn't allow an argument\nTry '{s} --help' for more information.", .{ long_names[k], ctx.name });
-                    return 2;
-                } else switch (k) {
-                    0, 1 => silent = true,
-                    2 => return if (cli.writeStdout(ctx, help_text)) 0 else 3,
-                    else => return if (cli.printVersion(ctx)) 0 else 3,
-                },
+            const result = cli.longOption(Option, &long_options, ctx.args, &i);
+            const option = switch (result) {
+                .option => |o| o,
                 else => {
-                    cli.badLong(ctx, a, &long_names, m);
+                    cli.badLongOption(ctx, a, &long_options, result);
                     return 2;
                 },
+            };
+            switch (option.tag) {
+                .silent => silent = true,
+                .help => return if (cli.writeStdout(ctx, help_text)) 0 else 3,
+                .version => return if (cli.printVersion(ctx)) 0 else 3,
             }
             continue;
         }

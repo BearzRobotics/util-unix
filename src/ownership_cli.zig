@@ -16,14 +16,23 @@ const cli = @import("cli.zig");
 
 pub const Mode = enum { chown, chgrp };
 
-const long_names = [_][]const u8{
-    "recursive",      "changes",          "dereference",   "from",
-    "no-dereference", "no-preserve-root", "preserve-root", "quiet",
-    "silent",         "reference",        "verbose",       "help",
-    "version",
+const Opt = enum { recursive, changes, dereference, from, no_dereference, no_preserve_root, preserve_root, quiet, silent, reference, verbose, help, version };
+const long_options = [_]cli.Long(Opt){
+    .{ .name = "recursive", .tag = .recursive },
+    .{ .name = "changes", .tag = .changes },
+    .{ .name = "dereference", .tag = .dereference },
+    .{ .name = "from", .tag = .from, .value = true },
+    .{ .name = "no-dereference", .tag = .no_dereference },
+    .{ .name = "no-preserve-root", .tag = .no_preserve_root },
+    .{ .name = "preserve-root", .tag = .preserve_root },
+    .{ .name = "quiet", .tag = .quiet },
+    .{ .name = "silent", .tag = .silent },
+    .{ .name = "reference", .tag = .reference, .value = true },
+    .{ .name = "verbose", .tag = .verbose },
+    .{ .name = "help", .tag = .help },
+    .{ .name = "version", .tag = .version },
 };
 
-const Opt = enum { recursive, changes, dereference, from, no_dereference, no_preserve_root, preserve_root, quiet, silent, reference, verbose, help, version };
 
 const Parsed = struct {
     recurse: bool = false,
@@ -63,34 +72,15 @@ fn parseArgs(ctx: cli.Context, comptime mode: Mode, p: *Parsed, operands: *std.A
             continue;
         }
         if (a[1] == '-') {
-            const eq = std.mem.indexOfScalar(u8, a, '=');
-            const idx = switch (cli.matchLong(a[2 .. eq orelse a.len], &long_names)) {
-                .found => |k| k,
-                .ambiguous => {
-                    cli.ambiguousLong(ctx, a, &long_names);
-                    return .{ .status = 1 };
-                },
-                .none => {
-                    cli.unrecognizedLong(ctx, a);
+            const result = cli.longOption(Opt, &long_options, args, &i);
+            const option = switch (result) {
+                .option => |o| o,
+                else => {
+                    cli.badLongOption(ctx, a, &long_options, result);
                     return .{ .status = 1 };
                 },
             };
-            const opt: Opt = @fromBackingInt(@intCast(idx));
-            const takes_arg = opt == .from or opt == .reference;
-            var value: ?[]const u8 = if (eq) |e| a[e + 1 ..] else null;
-            if (!takes_arg and value != null) {
-                cli.warn(ctx, "option '--{s}' doesn't allow an argument\nTry '{s} --help' for more information.", .{ long_names[idx], ctx.name });
-                return .{ .status = 1 };
-            }
-            if (takes_arg and value == null) {
-                i += 1;
-                if (i >= args.len) {
-                    cli.warn(ctx, "option '--{s}' requires an argument\nTry '{s} --help' for more information.", .{ long_names[idx], ctx.name });
-                    return .{ .status = 1 };
-                }
-                value = args[i];
-            }
-            if (apply(ctx, mode, p, opt, value)) |stop| return stop;
+            if (apply(ctx, mode, p, option.tag, option.value)) |stop| return stop;
             continue;
         }
         for (a[1..]) |c| {
