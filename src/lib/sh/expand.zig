@@ -275,14 +275,10 @@ fn lookup(x: *X, name: []const u8) Error!PV {
 
 /// The letters of `$-` (dash's order).
 pub fn optionLetters(a: Allocator, sh: *const Shell) Allocator.Error![]const u8 {
-    const f = sh.flags;
+    var flags = sh.flags;
     var out: std.ArrayList(u8) = .empty;
-    const table = [_]struct { u8, bool }{
-        .{ 'u', f.nounset }, .{ 'b', f.notify },      .{ 'a', f.allexport },  .{ 'C', f.noclobber },
-        .{ 'v', f.verbose }, .{ 'x', f.xtrace },      .{ 's', f.stdin_mode }, .{ 'n', f.noexec },
-        .{ 'm', f.monitor }, .{ 'i', f.interactive }, .{ 'f', f.noglob },     .{ 'e', f.errexit },
-    };
-    for (table) |e| if (e[1]) try out.append(a, e[0]);
+    // the order `$-` gives them in
+    for ("ubaCvxsnmife") |letter| if (flags.byLetter(letter).?.*) try out.append(a, letter);
     return out.items;
 }
 

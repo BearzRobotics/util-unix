@@ -199,57 +199,11 @@ pub fn main(ctx: cli.Context) u8 {
                     pending_opts.append(gpa, .{ .name = args[i], .on = on }) catch return outOfMemory(ctx);
                 },
                 else => {
-                    const ok = switch (a[j]) {
-                        'a' => blk: {
-                            flags.allexport = on;
-                            break :blk true;
-                        },
-                        'b' => blk: {
-                            flags.notify = on;
-                            break :blk true;
-                        },
-                        'C' => blk: {
-                            flags.noclobber = on;
-                            break :blk true;
-                        },
-                        'e' => blk: {
-                            flags.errexit = on;
-                            break :blk true;
-                        },
-                        'f' => blk: {
-                            flags.noglob = on;
-                            break :blk true;
-                        },
-                        'h' => blk: {
-                            flags.hashall = on;
-                            break :blk true;
-                        },
-                        'i' => blk: {
-                            flags.interactive = on;
-                            break :blk true;
-                        },
-                        'm' => blk: {
-                            flags.monitor = on;
-                            break :blk true;
-                        },
-                        'n' => blk: {
-                            flags.noexec = on;
-                            break :blk true;
-                        },
-                        'u' => blk: {
-                            flags.nounset = on;
-                            break :blk true;
-                        },
-                        'v' => blk: {
-                            flags.verbose = on;
-                            break :blk true;
-                        },
-                        'x' => blk: {
-                            flags.xtrace = on;
-                            break :blk true;
-                        },
-                        else => false,
-                    };
+                    // -c, -o, -s, -l and -p are dealt with above
+                    const ok = if (flags.byLetter(a[j])) |flag| blk: {
+                        flag.* = on;
+                        break :blk true;
+                    } else false;
                     if (!ok) {
                         var buf: [64]u8 = undefined;
                         const opt = std.fmt.bufPrint(&buf, "{c}{c}", .{ a[0], a[j] }) catch "-?";

@@ -10,45 +10,8 @@ const die = @import("common.zig").die;
 const optText = @import("common.zig").optText;
 const printVars = @import("vars.zig").printVars;
 
-const opt_names = [_]struct { []const u8, u8 }{
-    .{ "errexit", 'e' },   .{ "noglob", 'f' }, .{ "ignoreeof", 0 }, .{ "interactive", 'i' },
-    .{ "monitor", 'm' },   .{ "noexec", 'n' }, .{ "stdin", 's' },   .{ "xtrace", 'x' },
-    .{ "verbose", 'v' },   .{ "vi", 0 },       .{ "emacs", 0 },     .{ "noclobber", 'C' },
-    .{ "allexport", 'a' }, .{ "notify", 'b' }, .{ "nounset", 'u' }, .{ "privileged", 0 },
-    .{ "nolog", 0 },       .{ "pipefail", 0 }, .{ "debug", 0 },
-};
-
-fn flagPtr(sh: *Shell, letter: u8) ?*bool {
-    return switch (letter) {
-        'a' => &sh.flags.allexport,
-        'b' => &sh.flags.notify,
-        'C' => &sh.flags.noclobber,
-        'e' => &sh.flags.errexit,
-        'f' => &sh.flags.noglob,
-        'h' => &sh.flags.hashall,
-        'i' => &sh.flags.interactive,
-        'm' => &sh.flags.monitor,
-        'n' => &sh.flags.noexec,
-        's' => &sh.flags.stdin_mode,
-        'u' => &sh.flags.nounset,
-        'v' => &sh.flags.verbose,
-        'x' => &sh.flags.xtrace,
-        else => null,
-    };
-}
-
-fn namedFlag(sh: *Shell, name: []const u8) ?*bool {
-    if (std.mem.eql(u8, name, "ignoreeof")) return &sh.flags.ignoreeof;
-    if (std.mem.eql(u8, name, "vi")) return &sh.flags.vi;
-    if (std.mem.eql(u8, name, "emacs")) return &sh.flags.emacs;
-    if (std.mem.eql(u8, name, "nolog")) return &sh.flags.nolog;
-    if (std.mem.eql(u8, name, "pipefail")) return &sh.flags.pipefail;
-    for (opt_names) |e| if (std.mem.eql(u8, e[0], name) and e[1] != 0) return flagPtr(sh, e[1]);
-    return null;
-}
-
 pub fn knownOptName(name: []const u8) bool {
-    for (opt_names) |e| if (std.mem.eql(u8, e[0], name)) return true;
+    for (shell.long_options) |o| if (std.mem.eql(u8, o.name, name)) return true;
     return false;
 }
 
@@ -59,7 +22,7 @@ fn monitorChanged(sh: *Shell, on: bool) void {
 }
 
 pub fn setNamedOption(sh: *Shell, name: []const u8, on: bool) bool {
-    if (namedFlag(sh, name)) |p| {
+    if (sh.flags.byName(name)) |p| {
         p.* = on;
         if (on and std.mem.eql(u8, name, "vi")) sh.flags.emacs = false;
         if (on and std.mem.eql(u8, name, "emacs")) sh.flags.vi = false;
@@ -70,7 +33,7 @@ pub fn setNamedOption(sh: *Shell, name: []const u8, on: bool) bool {
 }
 
 pub fn setOption(sh: *Shell, letter: u8, on: bool) bool {
-    const p = flagPtr(sh, letter) orelse return false;
+    const p = sh.flags.byLetter(letter) orelse return false;
     p.* = on;
     if (letter == 'm') monitorChanged(sh, on);
     return true;
@@ -79,11 +42,11 @@ pub fn setOption(sh: *Shell, letter: u8, on: bool) bool {
 fn printOptions(sh: *Shell, a: Allocator, as_commands: bool) void {
     var out: std.ArrayList(u8) = .empty;
     if (!as_commands) out.appendSlice(a, "Current option settings\n") catch return;
-    for (opt_names) |e| {
-        const on = if (namedFlag(sh, e[0])) |p| p.* else false;
+    for (shell.long_options) |o| {
+        const on = if (sh.flags.byName(o.name)) |p| p.* else false;
         if (as_commands) {
-            out.print(a, "set {s}o {s}\n", .{ if (on) "-" else "+", e[0] }) catch return;
-        } else out.print(a, "{s: <16}{s}\n", .{ e[0], if (on) "on" else "off" }) catch return;
+            out.print(a, "set {s}o {s}\n", .{ if (on) "-" else "+", o.name }) catch return;
+        } else out.print(a, "{s: <16}{s}\n", .{ o.name, if (on) "on" else "off" }) catch return;
     }
     _ = sh.out(out.items);
 }

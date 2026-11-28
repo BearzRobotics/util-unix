@@ -52,6 +52,53 @@ pub const Flags = struct {
     vi: bool = false,
     emacs: bool = false,
     pipefail: bool = false,
+
+    /// The flag a one-letter option sets, or null.
+    pub fn byLetter(self: *Flags, letter: u8) ?*bool {
+        inline for (long_options) |o| if (o.flag) |field| {
+            if (o.letter != 0 and o.letter == letter) return &@field(self, @tagName(field));
+        };
+        // -h has no long name
+        return if (letter == 'h') &self.hashall else null;
+    }
+
+    /// The flag behind `set -o name`; null for an unknown name and for one
+    /// that is accepted and does nothing.
+    pub fn byName(self: *Flags, name: []const u8) ?*bool {
+        inline for (long_options) |o| if (o.flag) |field| {
+            if (std.mem.eql(u8, o.name, name)) return &@field(self, @tagName(field));
+        };
+        return null;
+    }
+};
+
+pub const Option = struct {
+    name: []const u8,
+    letter: u8 = 0,
+    flag: ?std.meta.FieldEnum(Flags),
+};
+
+/// The options with long names, in the order `set -o` lists them.
+pub const long_options = [_]Option{
+    .{ .name = "errexit", .letter = 'e', .flag = .errexit },
+    .{ .name = "noglob", .letter = 'f', .flag = .noglob },
+    .{ .name = "ignoreeof", .flag = .ignoreeof },
+    .{ .name = "interactive", .letter = 'i', .flag = .interactive },
+    .{ .name = "monitor", .letter = 'm', .flag = .monitor },
+    .{ .name = "noexec", .letter = 'n', .flag = .noexec },
+    .{ .name = "stdin", .letter = 's', .flag = .stdin_mode },
+    .{ .name = "xtrace", .letter = 'x', .flag = .xtrace },
+    .{ .name = "verbose", .letter = 'v', .flag = .verbose },
+    .{ .name = "vi", .flag = .vi },
+    .{ .name = "emacs", .flag = .emacs },
+    .{ .name = "noclobber", .letter = 'C', .flag = .noclobber },
+    .{ .name = "allexport", .letter = 'a', .flag = .allexport },
+    .{ .name = "notify", .letter = 'b', .flag = .notify },
+    .{ .name = "nounset", .letter = 'u', .flag = .nounset },
+    .{ .name = "privileged", .flag = null },
+    .{ .name = "nolog", .flag = .nolog },
+    .{ .name = "pipefail", .flag = .pipefail },
+    .{ .name = "debug", .flag = null },
 };
 
 /// `interrupt`: ^C in an interactive shell with no INT trap. Everything being
