@@ -549,6 +549,19 @@ fn addrinfo(lines: *std.mem.SplitIterator(u8, .scalar), key: []const u8, db: Dat
 
 // -- ethers and aliases ---------------------------------------------------------
 
+/// Six hexadecimal bytes separated by colons; what follows a sixth is not
+/// looked at.
+fn parseMac(text: []const u8) ?[6]u8 {
+    var mac: [6]u8 = undefined;
+    var parts = std.mem.splitScalar(u8, text, ':');
+    var n: usize = 0;
+    while (parts.next()) |p| : (n += 1) {
+        if (n == 6) break;
+        mac[n] = num.parseInt(u8, p, 16) catch return null;
+    }
+    return if (n == 6) mac else null;
+}
+
 fn ethers(lines: *std.mem.SplitIterator(u8, .scalar), key: ?[]const u8, w: *Io.Writer) !bool {
     var any = false;
     while (lines.next()) |raw| {
@@ -557,25 +570,9 @@ fn ethers(lines: *std.mem.SplitIterator(u8, .scalar), key: ?[]const u8, w: *Io.W
         var it = fields(line);
         const mac_text = it.next().?;
         const host = it.next() orelse continue;
-        var mac: [6]u8 = undefined;
-        var parts = std.mem.splitScalar(u8, mac_text, ':');
-        var n: usize = 0;
-        while (parts.next()) |p| : (n += 1) {
-            if (n == 6) break;
-            mac[n] = num.parseInt(u8, p, 16) catch break;
-        }
-        if (n != 6) continue;
+        const mac = parseMac(mac_text) orelse continue;
         if (key) |k| {
-            var key_mac: ?[6]u8 = null;
-            var kp = std.mem.splitScalar(u8, k, ':');
-            var m: [6]u8 = undefined;
-            var kn: usize = 0;
-            while (kp.next()) |p| : (kn += 1) {
-                if (kn == 6) break;
-                m[kn] = num.parseInt(u8, p, 16) catch break;
-            }
-            if (kn == 6) key_mac = m;
-            const hit = if (key_mac) |km| std.mem.eql(u8, &km, &mac) else std.mem.eql(u8, host, k);
+            const hit = if (parseMac(k)) |wanted| std.mem.eql(u8, &wanted, &mac) else std.mem.eql(u8, host, k);
             if (!hit) continue;
         }
         try w.print("{x}:{x}:{x}:{x}:{x}:{x} {s}\n", .{ mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], host });

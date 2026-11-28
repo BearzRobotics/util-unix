@@ -108,7 +108,7 @@ pub fn main(ctx: cli.Context) u8 {
     var line_buf: [Io.Dir.max_path_bytes]u8 = undefined;
     if (o.my_line_only) {
         if (uu.tty.name(ctx.io, Io.File.stdin(), &line_buf)) |full| {
-            o.my_line = if (std.mem.startsWith(u8, full, "/dev/")) full[5..] else full;
+            o.my_line = uu.utmp.shortLine(full);
         }
     }
 

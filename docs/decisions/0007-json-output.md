@@ -74,7 +74,6 @@ These apply to all later commands so that scripts can rely on them.
 
 - `--json` is an extension and is documented as not GNU. `id --j` now
   abbreviates `--json` where it used to be an unknown option.
-- `who`'s record selection is written twice (text path and `selected`); a
-  unit test pins them together, but they can drift.
+- Both of `who`'s outputs take their records from one function, `selected`.
 - No differential test is possible; `test/test_json.sh` checks that the JSON
   parses and agrees with the plain output.

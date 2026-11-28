@@ -189,15 +189,12 @@ pub fn write(io: Io, w: *Io.Writer, data: []const u8, zone: *const localtime.Zon
     var i: usize = 0;
     while (utmp.record(data, i)) |found| : (i += 1) {
         const r = if (o.mask_controls) utmp.masked(found, &mbuf) else found;
+        // user lines give the idle time since the boot before them, listed or not
+        if (r.kind == .boot_time) boot = r.time;
+        if (!selected(o, found)) continue;
         const time = formatTime(&tbuf, o.style, zone, r.time);
         switch (r.kind) {
             .user_process => {
-                if (!o.users or !utmp.isUserProcess(r)) continue;
-                if (o.my_line_only) {
-                    const mine = o.my_line orelse continue;
-                    const rl = if (std.mem.startsWith(u8, found.line, "/dev/")) found.line[5..] else found.line;
-                    if (!std.mem.eql(u8, rl, mine)) continue;
-                }
                 const info = ttyInfo(io, found.line);
                 const state: u8 = if (!info.exists) '?' else if (info.group_writable) '+' else '-';
                 const idle = idleText(&ibuf, info.atime, o.now, boot);
@@ -212,30 +209,26 @@ pub fn write(io: Io, w: *Io.Writer, data: []const u8, zone: *const localtime.Zon
                     .comment = host,
                 });
             },
-            .boot_time => {
-                boot = r.time;
-                if (o.boot) try printLine(w, o, .{ .line = "system boot", .time = time });
-            },
-            .new_time => if (o.clock_change) try printLine(w, o, .{ .line = "clock change", .time = time }),
-            .run_level => if (o.runlevel) {
-                const raw: u32 = @bitCast(r.pid);
-                const current: u8 = @truncate(raw);
-                const last: u8 = @truncate(raw >> 8);
-                var levels = [2]u8{ current, if (last != 0) last else ' ' };
+            .boot_time => try printLine(w, o, .{ .line = "system boot", .time = time }),
+            .new_time => try printLine(w, o, .{ .line = "clock change", .time = time }),
+            .run_level => {
+                const level = runLevel(r);
+                const last = level.previous;
+                var levels = [2]u8{ level.current, if (last != 0) last else ' ' };
                 if (o.mask_controls) utmp.maskControls(&levels, false);
                 const line = std.fmt.bufPrint(&xbuf, "run-level {c}", .{levels[0]}) catch "";
                 const comment = if (last != 0) std.fmt.bufPrint(&cbuf, "last={c}", .{levels[1]}) catch "" else "";
                 try printLine(w, o, .{ .line = line, .time = time, .comment = comment });
             },
-            .init_process => if (o.init_spawn) {
+            .init_process => {
                 const comment = std.fmt.bufPrint(&cbuf, "id={s}", .{utmp.idText(r)}) catch "";
                 try printLine(w, o, .{ .line = r.line, .time = time, .pid = std.fmt.bufPrint(&pbuf, "{d}", .{r.pid}) catch "", .comment = comment });
             },
-            .login_process => if (o.login) {
+            .login_process => {
                 const comment = std.fmt.bufPrint(&cbuf, "id={s}", .{utmp.idText(r)}) catch "";
                 try printLine(w, o, .{ .user = "LOGIN", .line = r.line, .time = time, .pid = std.fmt.bufPrint(&pbuf, "{d}", .{r.pid}) catch "", .comment = comment });
             },
-            .dead_process => if (o.dead) {
+            .dead_process => {
                 const comment = std.fmt.bufPrint(&cbuf, "id={s}", .{utmp.idText(r)}) catch "";
                 const exit = std.fmt.bufPrint(&xbuf, "term={d} exit={d}", .{ r.exit_termination, r.exit_status }) catch "";
                 try printLine(w, o, .{ .line = r.line, .time = time, .pid = std.fmt.bufPrint(&pbuf, "{d}", .{r.pid}) catch "", .comment = comment, .exit = exit });
@@ -245,15 +238,19 @@ pub fn write(io: Io, w: *Io.Writer, data: []const u8, zone: *const localtime.Zon
     }
 }
 
-/// True when `write` would print record `r` for these options. `boot` is not
-/// needed: only user records depend on it, for the idle column, not selection.
+/// The two characters a run-level record keeps in its process id; 0 for none.
+fn runLevel(r: utmp.Record) struct { current: u8, previous: u8 } {
+    const raw: u32 = @bitCast(r.pid);
+    return .{ .current = @truncate(raw), .previous = @truncate(raw >> 8) };
+}
+
+/// Whether both outputs list record `r` for these options.
 fn selected(o: Options, r: utmp.Record) bool {
     return switch (r.kind) {
         .user_process => o.users and utmp.isUserProcess(r) and blk: {
             if (!o.my_line_only) break :blk true;
             const mine = o.my_line orelse break :blk false;
-            const rl = if (std.mem.startsWith(u8, r.line, "/dev/")) r.line[5..] else r.line;
-            break :blk std.mem.eql(u8, rl, mine);
+            break :blk std.mem.eql(u8, utmp.shortLine(r.line), mine);
         },
         .boot_time => o.boot,
         .new_time => o.clock_change,
@@ -310,14 +307,12 @@ pub fn writeJson(io: Io, w: *Io.Writer, data: []const u8, o: Options) Io.Writer.
             },
             .dead_process => try w.print(",\"exit_termination\":{d},\"exit_status\":{d}", .{ r.exit_termination, r.exit_status }),
             .run_level => {
-                const raw: u32 = @bitCast(r.pid);
-                const current: u8 = @truncate(raw);
-                const last: u8 = @truncate(raw >> 8);
+                const level = runLevel(r);
                 // the bytes are whatever the file holds
                 try w.writeAll(",\"runlevel\":");
-                try writeLevel(w, current);
+                try writeLevel(w, level.current);
                 try w.writeAll(",\"previous\":");
-                try writeLevel(w, last);
+                try writeLevel(w, level.previous);
             },
             else => {},
         }

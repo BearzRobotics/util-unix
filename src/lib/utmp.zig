@@ -134,6 +134,11 @@ fn field(bytes: []const u8) []const u8 {
     return std.mem.sliceTo(bytes, 0);
 }
 
+/// A terminal's name without "/dev/", as it is shown and compared.
+pub fn shortLine(line: []const u8) []const u8 {
+    return if (std.mem.startsWith(u8, line, "/dev/")) line["/dev/".len..] else line;
+}
+
 /// Decode record `index` of `data`; null past the last whole record.
 pub fn record(data: []const u8, index: usize) ?Record {
     return recordIn(native, data, index);

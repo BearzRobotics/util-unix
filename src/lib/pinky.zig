@@ -226,7 +226,7 @@ pub fn writeShort(
         }
         const info = who.ttyInfo(io, r.line);
         const mesg: u8 = if (!info.exists) '?' else if (info.group_writable) ' ' else '*';
-        const line = if (std.mem.startsWith(u8, shown.line, "/dev/")) shown.line[5..] else shown.line;
+        const line = utmp.shortLine(shown.line);
         try w.print("{s:<8}", .{shown.user});
         if (o.fullname) {
             if (db.userByName(r.user)) |pw| {
