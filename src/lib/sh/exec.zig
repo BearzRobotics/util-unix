@@ -41,6 +41,11 @@ fn aliasGet(ctx: *anyopaque, name: []const u8) ?[]const u8 {
     return sh.aliases.get(name);
 }
 
+/// The shell's aliases, for a parser to expand.
+pub fn aliasLookup(sh: *Shell) parser.AliasLookup {
+    return .{ .ctx = sh, .get = aliasGet };
+}
+
 /// Parse and execute `src` one complete command at a time.
 pub fn runSource(sh: *Shell, src_in: []const u8, o: RunOpts) error{OutOfMemory}!u8 {
     const unit = try shell.Unit.create(sh.gpa);
@@ -57,7 +62,7 @@ pub fn runSource(sh: *Shell, src_in: []const u8, o: RunOpts) error{OutOfMemory}!
     } else src_in;
     var d: parser.Diag = .{};
     var p = try parser.Parser.initProgram(a, src, &d);
-    p.aliases = .{ .ctx = sh, .get = aliasGet };
+    p.aliases = aliasLookup(sh);
     const saved_src = sh.cur_src;
     const saved_start = sh.cur_src_start;
     sh.cur_src = src;
@@ -162,7 +167,7 @@ pub fn runStream(sh: *Shell, fd: i32) error{OutOfMemory}!u8 {
             return error.OutOfMemory;
         };
         p.line = line;
-        p.aliases = .{ .ctx = sh, .get = aliasGet };
+        p.aliases = aliasLookup(sh);
         p.resumeAlias(carry) catch {
             unit.release();
             return error.OutOfMemory;

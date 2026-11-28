@@ -119,12 +119,7 @@ pub fn isComplete(sh: *Shell, text: []const u8) bool {
     defer arena.deinit();
     var d: parser.Diag = .{};
     var p = parser.Parser.init(arena.allocator(), text, &d);
-    p.aliases = .{ .ctx = sh, .get = struct {
-        fn get(ctx: *anyopaque, name: []const u8) ?[]const u8 {
-            const s: *Shell = @ptrCast(@alignCast(ctx));
-            return s.aliases.get(name);
-        }
-    }.get };
+    p.aliases = exec.aliasLookup(sh);
     while (true) {
         const r = p.nextCommand() catch |e| switch (e) {
             error.Syntax => {
@@ -373,22 +368,22 @@ fn readOne(s: *Session, a: Allocator, prompt: []const u8) Read {
 /// Edit `text` with $VISUAL/$EDITOR/vi (vi-mode `v`) and return what the user
 /// left in the file.
 fn externalEdit(sh: *Shell, a: Allocator, text: []const u8) ?[]const u8 {
-    const temp = history.tempFile(sh, a, "edit") catch {
-        sh.diagK(.history_error, null, "cannot create a temporary file: {s}", .{sys.strerror(sys.errno())});
-        return null;
-    };
-    defer osio.unlink(sh.env.io, temp.path);
-    {
-        defer sys.close(temp.fd);
-        sys.writeAll(temp.fd, text) catch return null;
-        sys.writeAll(temp.fd, "\n") catch return null;
-    }
     const ed = sh.getVar("VISUAL") orelse sh.getVar("EDITOR") orelse "vi";
-    const quoted = builtins.quoteSingle(a, temp.path) catch return null;
-    const cmd = std.fmt.allocPrint(a, "{s} {s}", .{ ed, quoted }) catch return null;
+    const lines = std.fmt.allocPrint(a, "{s}\n", .{text}) catch return null;
     // only what a successful editor leaves is run (POSIX fc and vi `v`)
-    const st = exec.runSource(sh, cmd, .{}) catch 2;
-    return if (st == 0) exec.readFile(a, temp.path) else null;
+    switch (history.editText(sh, a, "edit", ed, lines) catch return null) {
+        .text => |edited| return edited,
+        .failed => return null,
+        .system => |err| {
+            const why = sys.strerror(err.errno);
+            switch (err.step) {
+                .create => sh.diagK(.history_error, null, "cannot create a temporary file: {s}", .{why}),
+                .write => sh.diagK(.history_error, null, "cannot write {s}: {s}", .{ err.path.?, why }),
+                .read => sh.diagK(.history_error, null, "cannot read {s}: {s}", .{ err.path.?, why }),
+            }
+            return null;
+        },
+    }
 }
 
 /// Run the interactive loop until `exit` or end of input; returns the exit

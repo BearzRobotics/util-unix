@@ -200,6 +200,44 @@ pub fn tempFile(sh: *Shell, a: Allocator, kind: []const u8) (Allocator.Error || 
     }
 }
 
+/// What came of editing a text.
+pub const Edited = union(enum) {
+    /// What the editor left in the file.
+    text: []const u8,
+    /// The editor's status, which was not 0: nothing it left may be run.
+    failed: u8,
+    /// A system error; `path` is null when no file could be made.
+    system: struct { step: enum { create, write, read }, path: ?[]const u8, errno: u16 },
+};
+
+/// Put `text` in a temporary file, run `editor` (shell text, to which the
+/// file's name is added) on it and read it back. For `fc` and vi `v`; the file
+/// is removed.
+pub fn editText(sh: *Shell, a: Allocator, kind: []const u8, editor: []const u8, text: []const u8) Allocator.Error!Edited {
+    const temp = tempFile(sh, a, kind) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.Sys => return .{ .system = .{ .step = .create, .path = null, .errno = sys.errno() } },
+    };
+    defer osio.unlink(sh.env.io, temp.path);
+    {
+        defer sys.close(temp.fd);
+        sys.writeAll(temp.fd, text) catch return .{ .system = .{ .step = .write, .path = temp.path, .errno = sys.errno() } };
+    }
+    const quoted = try builtins.quoteSingle(a, temp.path);
+    const command = try std.fmt.allocPrint(a, "{s} {s}", .{ editor, quoted });
+    const status = try exec.runSource(sh, command, .{});
+    if (status != 0) return .{ .failed = status };
+    const fd = sys.open(temp.path, .{ .cloexec = true }, 0) catch return .{ .system = .{ .step = .read, .path = temp.path, .errno = sys.errno() } };
+    defer sys.close(fd);
+    var data: std.ArrayList(u8) = .empty;
+    sys.readToEnd(a, fd, &data, std.math.maxInt(usize)) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        // part of the commands must not run as if it were all of them
+        error.Sys, error.TooLarge => return .{ .system = .{ .step = .read, .path = temp.path, .errno = sys.errno() } },
+    };
+    return .{ .text = data.items };
+}
+
 /// The most of a history file that is read.
 const max_file_bytes = 32 << 20;
 
@@ -410,35 +448,19 @@ pub fn fcCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
         body.append(a, '\n') catch |oe| return sh.oom(oe);
     }
     const ed = editor orelse sh.getVar("FCEDIT") orelse "ed";
-    const temp = tempFile(sh, a, "fc") catch {
-        sh.diagCmdK(.cannot_create, "sh-fc", "fc", "cannot create a temporary file: {s}", .{sys.strerror(sys.errno())});
-        return 1;
-    };
-    const path = temp.path;
-    defer osio.unlink(sh.env.io, path);
-    {
-        defer sys.close(temp.fd);
-        sys.writeAll(temp.fd, body.items) catch {
-            sh.diagCmdK(.cannot_create, path, "fc", "cannot write {s}: {s}", .{ path, sys.strerror(sys.errno()) });
-            return 1;
-        };
-    }
-    const quoted = builtins.quoteSingle(a, path) catch |oe| return sh.oom(oe);
-    const cmd = std.fmt.allocPrint(a, "{s} {s}", .{ ed, quoted }) catch |oe| return sh.oom(oe);
-    const st = exec.runSource(sh, cmd, .{}) catch |oe| return sh.oom(oe);
-    if (st != 0) return st;
-    const rfd = sys.open(path, .{ .cloexec = true }, 0) catch return 1;
-    defer sys.close(rfd);
-    var data: std.ArrayList(u8) = .empty;
-    sys.readToEnd(a, rfd, &data, std.math.maxInt(usize)) catch |e| switch (e) {
-        error.OutOfMemory => return sh.oom(error.OutOfMemory),
-        // part of the commands must not run as if it were all of them
-        error.Sys, error.TooLarge => {
-            sh.diagCmdK(.cannot_open, path, "fc", "cannot read {s}: {s}", .{ path, sys.strerror(sys.errno()) });
+    switch (editText(sh, a, "fc", ed, body.items) catch |oe| return sh.oom(oe)) {
+        .text => |edited| return runText(sh, a, edited, false),
+        .failed => |status| return status,
+        .system => |err| {
+            const why = sys.strerror(err.errno);
+            switch (err.step) {
+                .create => sh.diagCmdK(.cannot_create, "sh-fc", "fc", "cannot create a temporary file: {s}", .{why}),
+                .write => sh.diagCmdK(.cannot_create, err.path.?, "fc", "cannot write {s}: {s}", .{ err.path.?, why }),
+                .read => sh.diagCmdK(.cannot_open, err.path.?, "fc", "cannot read {s}: {s}", .{ err.path.?, why }),
+            }
             return 1;
         },
-    };
-    return runText(sh, a, data.items, false);
+    }
 }
 
 /// How many commands run by `fc` may be inside one another.
