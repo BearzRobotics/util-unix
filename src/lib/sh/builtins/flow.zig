@@ -201,19 +201,10 @@ pub fn execCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
         sh.in_subshell = true;
         forked = true;
     }
-    var i: u8 = 1;
-    while (i < sys.nsig) : (i += 1) {
-        if (sh.traps[i]) |t| if (t.len > 0) {
-            _ = sys.setSignal(i, .default);
-        };
-    }
+    exec.defaultCaughtTraps(sh);
     // an interactive shell hands over the dispositions it set up for itself as defaults
-    const own = [_]u8{ 2, 3, 15, 20, 21, 22 };
     const interactive_main = sh.flags.interactive and !sh.in_subshell;
-    if (interactive_main) for (own) |sg| {
-        const user_ignored = if (sh.traps[sg]) |t| t.len == 0 else false;
-        if (!sh.inherited_ignore[sg] and !user_ignored) _ = sys.setSignal(sg, .default);
-    };
+    if (interactive_main) exec.dropOwnDispositions(sh, true);
     // the program does not inherit what the shell ignores for job control
     const had_ignored = !interactive_main and sh.jc;
     if (had_ignored) sh.restoreJobSignals();
@@ -225,7 +216,7 @@ pub fn execCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
     const e = sys.errno();
     if (had_ignored and !forked) sh.ignoreJobSignals();
     if (e == sys.E_NOEXEC) exec.execScript(sh, a, path, rest, &.{}, &.{});
-    if (interactive_main) for (own) |sg| {
+    if (interactive_main) for (exec.interactive_signals) |sg| {
         // exec failed: the shell goes on as before
         if (sh.traps[sg]) |t| {
             if (t.len > 0) _ = sys.setSignal(sg, .catch_flag);
@@ -240,7 +231,7 @@ pub fn execCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
     if (forked) sys.exit(status);
     // the shell may well go on ("command exec", an interactive shell): put its
     // traps back as they were
-    i = 1;
+    var i: u8 = 1;
     while (i < sys.nsig) : (i += 1) {
         if (sh.traps[i]) |t| if (t.len > 0 and !sh.inherited_ignore[i]) {
             _ = sys.setSignal(i, .catch_flag);

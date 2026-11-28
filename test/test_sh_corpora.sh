@@ -136,7 +136,7 @@ RUN1
         [ -n "$pend" ] && printf '%s\n' "$pend" >> "$REPORT"
     done
     echo "yash: $pass passed, $fail failed ($bug bug, $oth other-shell), $skip skipped/expected-failures"
-    floor yash "$pass" 5700
+    floor yash "$pass" 5630
     if grep -q '^RUNNER-ERROR' "$REPORT"; then echo "FAIL yash: the runner reported errors"; grep '^RUNNER-ERROR' "$REPORT" | head -5; FAIL=1; fi
 }
 

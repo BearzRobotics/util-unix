@@ -612,6 +612,16 @@ rc=0"
 # (dash looks only at the start of a long command)
 must "a job is found by text far into its command" 'pad=$(printf "%01100d" 0); eval "sleep 3 $pad.0 needle=1 2>/dev/null &"; jobs "%?needle" >o 2>&1; grep -c "No such job" o; kill $! 2>/dev/null; :' "0
 rc=0"
+# An interactive shell may record a trap for a signal it inherited as ignored.
+# It never catches it, and what it replaces itself with still inherits the
+# ignore, as with dash and FreeBSD sh. Bit 1 is HUP, bit 15 TERM.
+for how in exec 'exec ./ns'; do
+    case $how in exec) run='exec awk "/SigIgn/{print \$2}" /proc/self/status' ;; *) run='exec ./ns' ;; esac
+    printf '%s\n' 'awk "/SigIgn/{print \$2}" /proc/self/status' >"$TEST_TMP/ns.sh"
+    must "an inherited ignore survives a trap and $how" "me=\$(readlink /proc/\$\$/exe); cp '$TEST_TMP/ns.sh' ns; chmod +x ns; trap '' HUP TERM; printf '%s\n' 'trap : HUP TERM' '$run' >in; r=\$(ENV= HISTFILE=/dev/null setsid -w \"\$me\" -i <in 2>/dev/null); echo \$((0x\$r & 0x4001))" "16385
+rc=0"
+done
+
 must "a wildcard that cannot be read does not run the command" 'mkdir -p g/a g/b; : > g/a/x; : > g/b/x; (ulimit -n 3; set -- g/*/x; echo "ran with $#") 2>err; echo $?; grep -c "cannot read the directory" err' "2
 1
 rc=0"

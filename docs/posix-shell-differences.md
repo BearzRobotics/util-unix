@@ -344,7 +344,7 @@ Where dash and FreeBSD sh agree we agree (the gold standard rule). These are the
 | `sh +c cmd` | runs cmd | runs cmd | runs cmd | agree; POSIX does not define `+c` |
 | `kill %%`, `wait %%` in a non-interactive shell | not supported | supported | supported | job specifiers need only the job table |
 | `kill -n 9 pid` | not supported | not supported | supported | POSIX.1-2024 adds `kill -n signum` |
-| a signal ignored on entry (`trap '' INT` in the parent) then `trap - INT` or `trap cmd INT` | silently has no effect | silently has no effect | silently has no effect (also for SIGPIPE, which the Zig runtime used to reset) | POSIX 2.15 trap: "cannot be trapped or reset", no error need be reported; an interactive shell keeps the ignore too |
+| a signal ignored on entry (`trap '' INT` in the parent) then `trap - INT` or `trap cmd INT` | silently has no effect | silently has no effect | silently has no effect (also for SIGPIPE, which the Zig runtime used to reset) | POSIX 2.15 trap: "cannot be trapped or reset", no error need be reported; an interactive shell keeps the ignore too. It lists a trap set there but never runs it, and what it starts, with `exec` as well, still ignores the signal (dash and FreeBSD sh, checked 2026-11-28). 68 cases of yash's `sighup6-p`, `sigint6-p`, `sigquit6-p` and `sigterm6-p` (17 each) expect `exec` to give the default there; they fail on purpose, as they do with dash |
 
 # REPRODUCING
 
