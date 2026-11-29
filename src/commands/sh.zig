@@ -92,230 +92,276 @@ fn listOrExplain(ctx: cli.Context, list: bool, want: ?[]const u8, json: bool) u8
 
 pub fn main(ctx: cli.Context) u8 {
     const gpa = ctx.gpa;
-    var flags: sh.Flags = .{};
-    var command: ?[]const u8 = null;
-    var from_stdin = false;
-    var check_mode = false;
-    // login(1) and su start a login shell by putting "-" before its name
-    var login = std.mem.startsWith(u8, ctx.invoked, "-");
-    var from_explicit_s = false;
-    var style_opt: ?diag.Style = null;
-    var color_mode: enum { auto, always, never } = .auto;
-    var list_diag = false;
-    var explain_arg: ?[]const u8 = null;
-    var style_auto = true;
+    var invocation: Invocation = .{
+        // login(1) and su start a login shell by putting "-" before its name
+        .login = std.mem.startsWith(u8, ctx.invoked, "-"),
+    };
+    defer invocation.long_names.deinit(gpa);
+    if (readArguments(ctx, &invocation)) |status| return status;
+    // As dash and bash: run as the real user and group, unless -p. Before any
+    // file the caller chose is opened or run.
+    if (!invocation.privileged) sh.dropPrivileges() catch {
+        cli.warn(ctx, "cannot give up the privileges of another user or group: {s}", .{sys.strerror(sys.errno())});
+        return 2;
+    };
+    if (invocation.list_diagnostics or invocation.explain != null) {
+        return listOrExplain(ctx, invocation.list_diagnostics, invocation.explain, invocation.style == .json);
+    }
+    // an unknown option name is reported before a script is opened (dash, FreeBSD sh)
+    for (invocation.long_names.items) |o| {
+        if (!sh.builtins.knownOptName(o.name)) return illegalLongName(ctx, o);
+    }
+    // $0 of a script read from standard input is the name the shell was invoked by
+    var argv0_buf: [512]u8 = undefined;
+    const source = switch (findSource(ctx, &invocation, &argv0_buf)) {
+        .ok => |found| found,
+        .exit => |status| return status,
+    };
+    defer if (source.from == .file) if (source.from.file) |text| gpa.free(text);
+    if (source.from == .standard_input) invocation.flags.stdin_mode = true;
+
+    const look = diagnosticsLook(ctx, invocation);
+    var st_io = std.Io.Threaded.init_single_threaded;
+    const shell = sh.Shell.init(.{ .io = st_io.io(), .gpa = gpa }, .{
+        .name = source.name,
+        .prog = ctx.name,
+        .environ = ctx.environ,
+        .flags = invocation.flags,
+        .diag_style = look.style,
+        .diag_color = look.emphasis,
+        .label = source.label,
+    }) catch return outOfMemory(ctx);
+    defer shell.deinit();
+    for (invocation.long_names.items) |o| {
+        if (!sh.builtins.setNamedOption(shell, o.name, o.on)) return illegalLongName(ctx, o);
+    }
+    shell.setParams(source.params) catch return outOfMemory(ctx);
+    // a startup file that exits ends the shell before anything else runs
+    if (invocation.login and !runProfiles(shell)) return shell.finish();
+    return runSource(ctx, shell, source, invocation.check, look.style);
+}
+
+/// What the command line asked for.
+const Invocation = struct {
+    flags: sh.Flags = .{},
+    login: bool,
+    privileged: bool = false,
+    /// `-c`: the first operand is the commands.
+    commands: bool = false,
+    from_stdin: bool = false,
+    explicit_stdin: bool = false,
+    check: bool = false,
+    list_diagnostics: bool = false,
+    explain: ?[]const u8 = null,
+    style: ?diag.Style = null,
+    style_auto: bool = true,
+    color: ColorWhen = .auto,
+    /// `-o name` and `+o name`, in order.
+    long_names: std.ArrayList(LongName) = .empty,
+    /// What follows the options.
+    operands: []const [:0]const u8 = &.{},
+};
+const ColorWhen = enum { auto, always, never };
+const LongName = struct { name: []const u8, on: bool };
+
+fn illegalLongName(ctx: cli.Context, o: LongName) u8 {
+    cli.warn(ctx, "Illegal option {s}o {s}", .{ if (o.on) "-" else "+", o.name });
+    return 2;
+}
+
+/// Fill `invocation` from the arguments (and SH_DIAGNOSTICS). A status when
+/// there is nothing more to do.
+fn readArguments(ctx: cli.Context, invocation: *Invocation) ?u8 {
     if (cli.getenv(ctx, "SH_DIAGNOSTICS")) |v| {
-        if (parseStyle(v)) |st| {
-            style_opt = st;
-            style_auto = false;
+        if (parseStyle(v)) |style| {
+            invocation.style = style;
+            invocation.style_auto = false;
         }
     }
-    var pending_opts: std.ArrayList(struct { name: []const u8, on: bool }) = .empty;
-    defer pending_opts.deinit(gpa);
-    var privileged = false;
-    var i: usize = 0;
     const args = ctx.args;
-    while (i < args.len) {
+    var i: usize = 0;
+    while (i < args.len) : (i += 1) {
         const a: []const u8 = args[i];
         if (std.mem.eql(u8, a, "-") or std.mem.eql(u8, a, "--")) {
             i += 1;
             break;
         }
         if (a.len < 2 or (a[0] != '-' and a[0] != '+')) break;
-        if (std.mem.startsWith(u8, a, "--")) {
-            if (std.mem.startsWith(u8, a, "--diagnostics=")) {
-                const v = a["--diagnostics=".len..];
-                if (std.mem.eql(u8, v, "auto")) {
-                    style_auto = true;
-                    style_opt = null;
-                } else if (parseStyle(v)) |st| {
-                    style_opt = st;
-                    style_auto = false;
-                } else {
-                    argError(ctx, .posix, .invocation_option, a, "Illegal option --diagnostics value");
-                    return 2;
-                }
-            } else if (std.mem.eql(u8, a, "--check")) {
-                check_mode = true;
-            } else if (std.mem.eql(u8, a, "--help")) {
-                return writeOut(ctx, usage_text);
-            } else if (std.mem.eql(u8, a, "--version")) {
-                return if (cli.printVersion(ctx)) 0 else 1;
-            } else if (std.mem.eql(u8, a, "--diagnostics-catalog")) {
-                var arena = std.heap.ArenaAllocator.init(gpa);
-                defer arena.deinit();
-                return writeOut(ctx, diag.catalogMarkdown(arena.allocator()) catch return outOfMemory(ctx));
-            } else if (std.mem.eql(u8, a, "--list-diagnostics")) {
-                list_diag = true;
-            } else if (std.mem.startsWith(u8, a, "--color=") or std.mem.startsWith(u8, a, "--diagnostics-color=")) {
-                const v = a[std.mem.indexOfScalar(u8, a, '=').? + 1 ..];
-                if (std.mem.eql(u8, v, "auto")) {
-                    color_mode = .auto;
-                } else if (std.mem.eql(u8, v, "always")) {
-                    color_mode = .always;
-                } else if (std.mem.eql(u8, v, "never")) {
-                    color_mode = .never;
-                } else {
-                    argError(ctx, .posix, .invocation_option, a, "Illegal option --color value (auto, always or never)");
-                    return 2;
-                }
-            } else if (std.mem.eql(u8, a, "--explain")) {
-                i += 1;
-                if (i >= args.len) {
-                    argError(ctx, .posix, .missing_argument, "--explain", "--explain requires a code such as SH1001");
-                    return 2;
-                }
-                explain_arg = args[i];
-            } else {
-                var buf: [200]u8 = undefined;
-                argError(ctx, style_opt orelse .posix, .invocation_option, a, std.fmt.bufPrint(&buf, "Illegal option {s}", .{a}) catch "Illegal option");
+        const done = if (std.mem.startsWith(u8, a, "--")) longArgument(ctx, invocation, &i) else letters(ctx, invocation, &i);
+        if (done) |status| return status;
+    }
+    invocation.operands = args[i..];
+    return null;
+}
+
+/// `args[i.*]`, an option of ours with a long name.
+fn longArgument(ctx: cli.Context, invocation: *Invocation, i: *usize) ?u8 {
+    const a: []const u8 = ctx.args[i.*];
+    if (std.mem.startsWith(u8, a, "--diagnostics=")) {
+        const v = a["--diagnostics=".len..];
+        if (std.mem.eql(u8, v, "auto")) {
+            invocation.style_auto = true;
+            invocation.style = null;
+        } else if (parseStyle(v)) |style| {
+            invocation.style = style;
+            invocation.style_auto = false;
+        } else {
+            argError(ctx, .posix, .invocation_option, a, "Illegal option --diagnostics value");
+            return 2;
+        }
+    } else if (std.mem.eql(u8, a, "--check")) {
+        invocation.check = true;
+    } else if (std.mem.eql(u8, a, "--help")) {
+        return writeOut(ctx, usage_text);
+    } else if (std.mem.eql(u8, a, "--version")) {
+        return if (cli.printVersion(ctx)) 0 else 1;
+    } else if (std.mem.eql(u8, a, "--diagnostics-catalog")) {
+        var arena = std.heap.ArenaAllocator.init(ctx.gpa);
+        defer arena.deinit();
+        return writeOut(ctx, diag.catalogMarkdown(arena.allocator()) catch return outOfMemory(ctx));
+    } else if (std.mem.eql(u8, a, "--list-diagnostics")) {
+        invocation.list_diagnostics = true;
+    } else if (std.mem.startsWith(u8, a, "--color=") or std.mem.startsWith(u8, a, "--diagnostics-color=")) {
+        const v = a[std.mem.indexOfScalar(u8, a, '=').? + 1 ..];
+        invocation.color = std.meta.stringToEnum(ColorWhen, v) orelse {
+            argError(ctx, .posix, .invocation_option, a, "Illegal option --color value (auto, always or never)");
+            return 2;
+        };
+    } else if (std.mem.eql(u8, a, "--explain")) {
+        i.* += 1;
+        if (i.* >= ctx.args.len) {
+            argError(ctx, .posix, .missing_argument, "--explain", "--explain requires a code such as SH1001");
+            return 2;
+        }
+        invocation.explain = ctx.args[i.*];
+    } else {
+        var buf: [200]u8 = undefined;
+        argError(ctx, invocation.style orelse .posix, .invocation_option, a, std.fmt.bufPrint(&buf, "Illegal option {s}", .{a}) catch "Illegal option");
+        return 2;
+    }
+    return null;
+}
+
+/// `args[i.*]`, a word of option letters after "-" or "+"; `-o` takes the next word.
+fn letters(ctx: cli.Context, invocation: *Invocation, i: *usize) ?u8 {
+    const a: []const u8 = ctx.args[i.*];
+    const on = a[0] == '-';
+    for (a[1..]) |letter| switch (letter) {
+        'l' => invocation.login = on,
+        // keep differing real and effective ids (dash, bash)
+        'p' => invocation.privileged = on,
+        // `+c` is read like `-c` (dash and FreeBSD sh agree; POSIX does not define it)
+        'c' => {
+            invocation.commands = true;
+            invocation.from_stdin = false;
+        },
+        's' => if (on) {
+            invocation.from_stdin = true;
+            invocation.explicit_stdin = true;
+        },
+        'o' => {
+            i.* += 1;
+            if (i.* >= ctx.args.len) {
+                argError(ctx, invocation.style orelse .posix, .missing_argument, "-o requires an argument", "-o requires an argument");
                 return 2;
             }
-            i += 1;
-            continue;
-        }
-        const on = a[0] == '-';
-        var j: usize = 1;
-        while (j < a.len) : (j += 1) {
-            switch (a[j]) {
-                'l' => login = on,
-                // keep differing real and effective ids (dash, bash)
-                'p' => privileged = on,
-                // `+c` is read like `-c` (dash and FreeBSD sh agree; POSIX does not define it)
-                'c' => {
-                    command = "";
-                    from_stdin = false;
-                },
-                's' => if (on) {
-                    from_stdin = true;
-                    from_explicit_s = true;
-                },
-                'o' => {
-                    i += 1;
-                    if (i >= args.len) {
-                        argError(ctx, style_opt orelse .posix, .missing_argument, "-o requires an argument", "-o requires an argument");
-                        return 2;
-                    }
-                    pending_opts.append(gpa, .{ .name = args[i], .on = on }) catch return outOfMemory(ctx);
-                },
-                else => {
-                    // -c, -o, -s, -l and -p are dealt with above
-                    const ok = if (flags.byLetter(a[j])) |flag| blk: {
-                        flag.* = on;
-                        break :blk true;
-                    } else false;
-                    if (!ok) {
-                        var buf: [64]u8 = undefined;
-                        const opt = std.fmt.bufPrint(&buf, "{c}{c}", .{ a[0], a[j] }) catch "-?";
-                        var buf2: [96]u8 = undefined;
-                        argError(ctx, style_opt orelse .posix, .invocation_option, opt, std.fmt.bufPrint(&buf2, "Illegal option {s}", .{opt}) catch "Illegal option");
-                        return 2;
-                    }
-                },
-            }
-        }
-        i += 1;
-    }
-    // As dash and bash: run as the real user and group, unless -p. Before any
-    // file the caller chose is opened or run.
-    if (!privileged) sh.dropPrivileges() catch {
-        cli.warn(ctx, "cannot give up the privileges of another user or group: {s}", .{sys.strerror(sys.errno())});
-        return 2;
-    };
-    if (list_diag or explain_arg != null) return listOrExplain(ctx, list_diag, explain_arg, style_opt == .json);
-    // an unknown option name is reported before a script is opened (dash, FreeBSD sh)
-    for (pending_opts.items) |o| {
-        if (!sh.builtins.knownOptName(o.name)) {
-            cli.warn(ctx, "Illegal option {s}o {s}", .{ if (o.on) "-" else "+", o.name });
+            invocation.long_names.append(ctx.gpa, .{ .name = ctx.args[i.*], .on = on }) catch return outOfMemory(ctx);
+        },
+        else => if (invocation.flags.byLetter(letter)) |flag| {
+            flag.* = on;
+        } else {
+            var buf: [64]u8 = undefined;
+            const option = std.fmt.bufPrint(&buf, "{c}{c}", .{ a[0], letter }) catch "-?";
+            var message: [96]u8 = undefined;
+            argError(ctx, invocation.style orelse .posix, .invocation_option, option, std.fmt.bufPrint(&message, "Illegal option {s}", .{option}) catch "Illegal option");
             return 2;
-        }
-    }
-    var rest = args[i..];
-    // $0 of a script read from standard input is the name the shell was invoked by
-    var argv0_buf: [512]u8 = undefined;
-    var name: []const u8 = ctx.name;
-    var label: []const u8 = "stdin";
-    var script: ?[]u8 = null;
-    defer if (script) |s| gpa.free(s);
-    var is_c = false;
-    if (check_mode) {
+        },
+    };
+    return null;
+}
+
+/// Where the commands come from, what `$0` and diagnostics call it, and the
+/// positional parameters.
+const Source = struct {
+    from: union(enum) {
+        commands: []const u8,
+        standard_input,
+        /// The script's text, owned by the caller; null when it could not be read.
+        file: ?[]u8,
+    },
+    name: []const u8,
+    label: []const u8 = "stdin",
+    params: []const [:0]const u8,
+};
+
+fn findSource(ctx: cli.Context, invocation: *Invocation, argv0_buf: *[512]u8) union(enum) { ok: Source, exit: u8 } {
+    var rest = invocation.operands;
+    var commands = invocation.commands;
+    var from_stdin = invocation.from_stdin;
+    if (invocation.check) {
         if (rest.len == 0) {
             argError(ctx, .posix, .missing_argument, "--check", "--check requires a script file");
-            return 2;
+            return .{ .exit = 2 };
         }
         from_stdin = false;
-        command = null;
+        commands = false;
     }
-    if (command != null) {
-        is_c = true;
-        label = "-c";
+    if (commands) {
         if (rest.len == 0) {
-            argError(ctx, style_opt orelse .posix, .missing_argument, "-c requires an argument", "-c requires an argument");
-            return 2;
+            argError(ctx, invocation.style orelse .posix, .missing_argument, "-c requires an argument", "-c requires an argument");
+            return .{ .exit = 2 };
         }
-        command = rest[0];
+        const text = rest[0];
         rest = rest[1..];
+        var name: []const u8 = ctx.name;
         if (rest.len > 0) {
             name = rest[0];
             rest = rest[1..];
         }
-    } else if (from_stdin or rest.len == 0) {
-        from_stdin = true;
-        name = argv0(&argv0_buf) orelse ctx.name;
-        // Interactive: -i, or standard input and error are terminals (POSIX sh, "Interactive").
-        if (!flags.interactive and !check_mode and isTty(ctx, .stdin()) and isTty(ctx, .stderr()) and !(from_explicit_s and rest.len > 0)) flags.interactive = true;
-    } else {
-        name = rest[0];
-        label = rest[0];
-        rest = rest[1..];
-        const fd = sys.open(name, .{ .cloexec = true }, 0) catch {
-            var buf: [512]u8 = undefined;
-            argError(ctx, style_opt orelse .posix, .cannot_open_script, name, std.fmt.bufPrint(&buf, "0: Can't open {s}", .{name}) catch "Can't open script");
-            return 127;
-        };
-        defer sys.close(fd);
-        script = readAll(gpa, fd);
+        // with -s as well, it is standard input that is read, $0 and the
+        // parameters being those -c gives
+        return .{ .ok = .{ .from = if (from_stdin) .standard_input else .{ .commands = text }, .name = name, .label = "-c", .params = rest } };
     }
-    if (from_stdin) flags.stdin_mode = true;
+    if (from_stdin or rest.len == 0) {
+        // Interactive: -i, or standard input and error are terminals (POSIX sh, "Interactive").
+        if (!invocation.flags.interactive and !invocation.check and isTty(ctx, .stdin()) and isTty(ctx, .stderr()) and !(invocation.explicit_stdin and rest.len > 0)) invocation.flags.interactive = true;
+        return .{ .ok = .{ .from = .standard_input, .name = argv0(argv0_buf) orelse ctx.name, .params = rest } };
+    }
+    const path = rest[0];
+    const fd = sys.open(path, .{ .cloexec = true }, 0) catch {
+        var buf: [512]u8 = undefined;
+        argError(ctx, invocation.style orelse .posix, .cannot_open_script, path, std.fmt.bufPrint(&buf, "0: Can't open {s}", .{path}) catch "Can't open script");
+        return .{ .exit = 127 };
+    };
+    defer sys.close(fd);
+    return .{ .ok = .{ .from = .{ .file = readAll(ctx.gpa, fd) }, .name = path, .label = path, .params = rest[1..] } };
+}
 
-    // Diagnostics style: explicit, else rich on a terminal, else posix.
+/// The diagnostics style (explicit, else rich on a terminal, else posix) and
+/// what it is drawn with.
+fn diagnosticsLook(ctx: cli.Context, invocation: Invocation) struct { style: diag.Style, emphasis: diag.Emphasis } {
     const tty = isTty(ctx, .stderr());
-    const style: diag.Style = style_opt orelse if (style_auto and tty) .rich else .posix;
+    const style: diag.Style = invocation.style orelse if (invocation.style_auto and tty) .rich else .posix;
     // SPECS 6.3: by itself only on a terminal that is not dumb; NO_COLOR (an
     // empty one counts as unset) takes the colours and leaves the bold
-    const emphasis: diag.Emphasis = if (style != .rich) .none else switch (color_mode) {
+    const emphasis: diag.Emphasis = if (style != .rich) .none else switch (invocation.color) {
         .always => .color,
         .never => .none,
         .auto => if (!tty or std.mem.eql(u8, cli.getenv(ctx, "TERM") orelse "", "dumb"))
             .none
         else if (cli.getenv(ctx, "NO_COLOR")) |v| (if (v.len > 0) .bold else .color) else .color,
     };
+    return .{ .style = style, .emphasis = emphasis };
+}
 
-    var st_io = std.Io.Threaded.init_single_threaded;
-    const shell = sh.Shell.init(.{ .io = st_io.io(), .gpa = gpa }, .{
-        .name = name,
-        .prog = ctx.name,
-        .environ = ctx.environ,
-        .flags = flags,
-        .diag_style = style,
-        .diag_color = emphasis,
-        .label = label,
-    }) catch return outOfMemory(ctx);
-    defer shell.deinit();
-    for (pending_opts.items) |o| {
-        if (!sh.builtins.setNamedOption(shell, o.name, o.on)) {
-            cli.warn(ctx, "Illegal option {s}o {s}", .{ if (o.on) "-" else "+", o.name });
-            return 2;
-        }
-    }
-    shell.setParams(rest) catch return outOfMemory(ctx);
-    // a startup file that exits ends the shell before anything else runs
-    if (login and !runProfiles(shell)) return shell.finish();
+/// Run, or check, what the shell was started for; returns the exit status.
+fn runSource(ctx: cli.Context, shell: *sh.Shell, source: Source, check: bool, style: diag.Style) u8 {
+    const from_stdin = source.from == .standard_input;
     var session: sh.interactive.Session = undefined;
     var have_session = false;
     defer if (have_session) session.deinit();
-    if (shell.flags.interactive and !check_mode) {
-        sh.interactive.setup(shell, &session, gpa);
+    if (shell.flags.interactive and !check) {
+        sh.interactive.setup(shell, &session, ctx.gpa);
         have_session = true;
         if (from_stdin) {
             sh.interactive.runEnvFile(shell);
@@ -324,18 +370,26 @@ pub fn main(ctx: cli.Context) u8 {
     } else if (shell.flags.monitor) {
         _ = sh.jobs.enable(shell, false);
     }
-    if (from_stdin and !check_mode) {
+    if (from_stdin and !check) {
         _ = shell.runFd(0) catch {
             cli.warn(ctx, "out of memory", .{});
             return 2;
         };
         return shell.finish();
     }
-    const text: []const u8 = if (is_c) command.? else (script orelse {
-        cli.warn(ctx, "cannot read input", .{});
-        return 2;
-    });
-    if (check_mode) return runCheck(ctx, shell, text, label, if (style == .posix) .gcc else style);
+    const text: []const u8 = switch (source.from) {
+        .commands => |given| given,
+        .file => |read| read orelse {
+            cli.warn(ctx, "cannot read input", .{});
+            return 2;
+        },
+        // --check names a file, so this is not reached with one
+        .standard_input => {
+            cli.warn(ctx, "cannot read input", .{});
+            return 2;
+        },
+    };
+    if (check) return runCheck(ctx, shell, text, source.label, if (style == .posix) .gcc else style);
     _ = shell.runString(text) catch return outOfMemory(ctx);
     return shell.finish();
 }
