@@ -12,156 +12,187 @@ const max_copies = rl.max_copies;
 
 pub fn emacsKey(self: *Editor, k: Key) void {
     const n = self.arg orelse 1;
-    var keep_kill = false;
-    var keep_yank = false;
-    var keep_insert = false;
-    var dirty = true;
-    switch (k.kind) {
+    var after: After = .{};
+    if (k.kind != .char) {
+        after.redraw = namedKey(self, k.kind, n);
+    } else if (k.alt) {
+        if (k.cp >= '0' and k.cp <= '9') {
+            self.arg = addDigit(self.arg, k.cp - '0');
+            return;
+        }
+        self.emacsMeta(k.cp, &after.keep_kill, &after.keep_yank);
+    } else if (k.cp >= 32 and k.cp != 127) {
+        selfInsert(self, k.cp, n);
+        return;
+    } else {
+        after = controlKey(self, k.cp, n) orelse return;
+    }
+    self.arg = null;
+    self.last_was_kill = after.keep_kill;
+    self.last_was_yank = after.keep_yank;
+    self.last_was_insert = false;
+    if (after.redraw and self.status == .more) self.redraw();
+}
+
+/// What a key leaves behind for the next one, and whether the line is to be
+/// drawn again.
+const After = struct {
+    redraw: bool = true,
+    /// A kill: the next one adds to what it saved.
+    keep_kill: bool = false,
+    /// A yank: M-y may replace what it put in.
+    keep_yank: bool = false,
+};
+
+/// A character that stands for itself, as many times as the numeric argument says.
+fn selfInsert(self: *Editor, c: u21, n: usize) void {
+    if (self.arg != null) {
+        for (0..@min(n, max_copies)) |_| self.insertCp(c);
+    } else self.insertCp(c);
+    self.arg = null;
+    self.last_was_kill = false;
+    self.last_was_yank = false;
+    self.last_was_insert = true;
+}
+
+/// Arrows and the other keys that are not characters. True when the line is to
+/// be drawn again.
+fn namedKey(self: *Editor, kind: rl.KeyKind, n: usize) bool {
+    switch (kind) {
         .up => self.historyMove(-@as(isize, @intCast(n))),
         .down => self.historyMove(@intCast(n)),
-        .left => for (0..n) |_| {
-            self.cur = self.prevBoundary(self.cur);
-        },
-        .right => for (0..n) |_| {
-            self.cur = self.nextBoundary(self.cur);
-        },
+        .left => back(self, n),
+        .right => forward(self, n),
         .home => self.cur = 0,
         .end => self.cur = self.buf.items.len,
-        .delete => {
-            self.pushUndo();
-            for (0..n) |_| self.deleteRange(self.cur, self.nextBoundary(self.cur));
-        },
+        .delete => deleteForward(self, n),
         .ctrl_left => self.cur = self.wordBack(self.cur),
         .ctrl_right => self.cur = self.wordFwd(self.cur),
         .page_up => self.historyLoad(0),
         .page_down => self.historyLoad(self.history.len),
-        .insert, .none, .paste_begin, .paste_end => dirty = false,
-        .char => {
-            if (k.alt) {
-                if (k.cp >= '0' and k.cp <= '9') {
-                    self.arg = addDigit(self.arg, k.cp - '0');
-                    return;
-                }
-                self.emacsMeta(k.cp, &keep_kill, &keep_yank);
-            } else switch (k.cp) {
-                1 => self.cur = 0, // C-a
-                2 => for (0..n) |_| {
-                    self.cur = self.prevBoundary(self.cur);
-                },
-                3 => { // C-c
-                    self.status = .interrupted;
-                    return;
-                },
-                4 => { // C-d
-                    if (self.buf.items.len == 0) {
-                        self.status = .eof;
-                        return;
-                    }
-                    self.pushUndo();
-                    for (0..n) |_| self.deleteRange(self.cur, self.nextBoundary(self.cur));
-                },
-                5 => self.cur = self.buf.items.len,
-                6 => for (0..n) |_| {
-                    self.cur = self.nextBoundary(self.cur);
-                },
-                7 => dirty = false,
-                8, 127 => {
-                    self.pushUndo();
-                    for (0..n) |_| {
-                        const p = self.prevBoundary(self.cur);
-                        self.deleteRange(p, self.cur);
-                    }
-                },
-                9 => {
-                    self.complete();
-                    keep_insert = false;
-                },
-                10, 13 => {
-                    self.status = .accepted;
-                    return;
-                },
-                11 => { // C-k
-                    self.pushUndo();
-                    const s = self.gpa.dupe(u8, self.buf.items[self.cur..]) catch return;
-                    defer self.gpa.free(s);
-                    self.killText(s, true, false);
-                    self.buf.shrinkRetainingCapacity(self.cur);
-                    keep_kill = true;
-                },
-                12 => { // C-l
-                    self.term.write(self.term.ctx, "\x1b[H\x1b[2J");
-                    self.rendered = false;
-                    self.cur_row = 0;
-                },
-                14 => self.historyMove(@intCast(n)),
-                16 => self.historyMove(-@as(isize, @intCast(n))),
-                17, 22 => { // C-q, C-v
-                    self.quoted_next = true;
-                    dirty = false;
-                },
-                18 => self.startSearch(false),
-                19 => self.startSearch(true),
-                20 => { // C-t
-                    self.pushUndo();
-                    self.transpose();
-                },
-                21 => { // C-u
-                    self.pushUndo();
-                    const s = self.gpa.dupe(u8, self.buf.items[0..self.cur]) catch return;
-                    defer self.gpa.free(s);
-                    self.killText(s, false, true);
-                    self.deleteRange(0, self.cur);
-                    self.cur = 0;
-                    keep_kill = true;
-                },
-                23 => { // C-w: previous blank-delimited word
-                    self.pushUndo();
-                    var p = self.cur;
-                    const s = self.buf.items;
-                    while (p > 0 and isBlank(s[p - 1])) p -= 1;
-                    while (p > 0 and !isBlank(s[p - 1])) p -= 1;
-                    const t = self.gpa.dupe(u8, s[p..self.cur]) catch return;
-                    defer self.gpa.free(t);
-                    self.killText(t, false, true);
-                    self.deleteRange(p, self.cur);
-                    keep_kill = true;
-                },
-                24 => dirty = false, // C-x prefix (ignored)
-                25 => { // C-y
-                    if (self.kills.items.len > 0) {
-                        self.pushUndo();
-                        const y = self.kills.items[self.yank_idx];
-                        self.insertBytes(y);
-                        self.yank_len = y.len;
-                        keep_yank = true;
-                    }
-                },
-                31 => { // C-_ undo
-                    self.undoOne();
-                },
-                27 => dirty = false,
-                else => if (k.cp >= 32) {
-                    if (self.arg != null) {
-                        for (0..@min(n, max_copies)) |_| self.insertCp(k.cp);
-                    } else self.insertCp(k.cp);
-                    keep_insert = true;
-                    self.arg = null;
-                    self.last_was_kill = false;
-                    self.last_was_yank = false;
-                    self.last_was_insert = true;
-                    return;
-                } else {
-                    self.alert();
-                    dirty = false;
-                },
+        .insert, .none, .paste_begin, .paste_end => return false,
+        .char => unreachable,
+    }
+    return true;
+}
+
+/// A control character (or DEL). Null when there is nothing more to do: the
+/// line is finished, or memory ran out.
+fn controlKey(self: *Editor, c: u21, n: usize) ?After {
+    switch (c) {
+        1 => self.cur = 0, // C-a
+        2 => back(self, n), // C-b
+        3 => { // C-c
+            self.status = .interrupted;
+            return null;
+        },
+        4 => { // C-d
+            if (self.buf.items.len == 0) {
+                self.status = .eof;
+                return null;
+            }
+            deleteForward(self, n);
+        },
+        5 => self.cur = self.buf.items.len, // C-e
+        6 => forward(self, n), // C-f
+        7, 24, 27 => return .{ .redraw = false }, // C-g; the C-x prefix (ignored); ESC
+        8, 127 => { // C-h, DEL
+            self.pushUndo();
+            for (0..n) |_| {
+                const previous = self.prevBoundary(self.cur);
+                self.deleteRange(previous, self.cur);
             }
         },
+        9 => self.complete(),
+        10, 13 => {
+            self.status = .accepted;
+            return null;
+        },
+        11 => return if (killToEnd(self)) .{ .keep_kill = true } else null, // C-k
+        12 => { // C-l
+            self.term.write(self.term.ctx, "\x1b[H\x1b[2J");
+            self.rendered = false;
+            self.cur_row = 0;
+        },
+        14 => self.historyMove(@intCast(n)), // C-n
+        16 => self.historyMove(-@as(isize, @intCast(n))), // C-p
+        17, 22 => { // C-q, C-v
+            self.quoted_next = true;
+            return .{ .redraw = false };
+        },
+        18 => self.startSearch(false),
+        19 => self.startSearch(true),
+        20 => { // C-t
+            self.pushUndo();
+            self.transpose();
+        },
+        21 => return if (killToStart(self)) .{ .keep_kill = true } else null, // C-u
+        23 => return if (killBlankWordBack(self)) .{ .keep_kill = true } else null, // C-w
+        25 => return .{ .keep_yank = yank(self) }, // C-y
+        31 => self.undoOne(), // C-_
+        else => {
+            self.alert();
+            return .{ .redraw = false };
+        },
     }
-    self.arg = null;
-    self.last_was_kill = keep_kill;
-    self.last_was_yank = keep_yank;
-    self.last_was_insert = keep_insert;
-    if (dirty and self.status == .more) self.redraw();
+    return .{};
+}
+
+fn back(self: *Editor, n: usize) void {
+    for (0..n) |_| self.cur = self.prevBoundary(self.cur);
+}
+
+fn forward(self: *Editor, n: usize) void {
+    for (0..n) |_| self.cur = self.nextBoundary(self.cur);
+}
+
+fn deleteForward(self: *Editor, n: usize) void {
+    self.pushUndo();
+    for (0..n) |_| self.deleteRange(self.cur, self.nextBoundary(self.cur));
+}
+
+/// The kills save what they remove; false when there was no memory to.
+fn killToEnd(self: *Editor) bool {
+    self.pushUndo();
+    const removed = self.gpa.dupe(u8, self.buf.items[self.cur..]) catch return false;
+    defer self.gpa.free(removed);
+    self.killText(removed, true, false);
+    self.buf.shrinkRetainingCapacity(self.cur);
+    return true;
+}
+
+fn killToStart(self: *Editor) bool {
+    self.pushUndo();
+    const removed = self.gpa.dupe(u8, self.buf.items[0..self.cur]) catch return false;
+    defer self.gpa.free(removed);
+    self.killText(removed, false, true);
+    self.deleteRange(0, self.cur);
+    self.cur = 0;
+    return true;
+}
+
+/// The word before the cursor, a word being what blanks bound.
+fn killBlankWordBack(self: *Editor) bool {
+    self.pushUndo();
+    var start = self.cur;
+    const line = self.buf.items;
+    while (start > 0 and isBlank(line[start - 1])) start -= 1;
+    while (start > 0 and !isBlank(line[start - 1])) start -= 1;
+    const removed = self.gpa.dupe(u8, line[start..self.cur]) catch return false;
+    defer self.gpa.free(removed);
+    self.killText(removed, false, true);
+    self.deleteRange(start, self.cur);
+    return true;
+}
+
+/// Put in what was last killed; false when nothing has been.
+fn yank(self: *Editor) bool {
+    if (self.kills.items.len == 0) return false;
+    self.pushUndo();
+    const text = self.kills.items[self.yank_idx];
+    self.insertBytes(text);
+    self.yank_len = text.len;
+    return true;
 }
 
 pub fn emacsMeta(self: *Editor, c: u21, keep_kill: *bool, keep_yank: *bool) void {
