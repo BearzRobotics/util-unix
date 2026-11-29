@@ -210,7 +210,7 @@ pub fn getoptsCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
     // Mid-group: dash has already advanced OPTIND past the argument.
     if (optind != sh.getopts_last_optind) sh.getopts_sub = 0;
     var sub = sh.getopts_sub;
-    var idx = if (sub > 0) optind - 1 else optind;
+    const idx = if (sub > 0) optind - 1 else optind;
     // The arguments may not be the ones `sub` counts in: a function call,
     // `shift` or other operands change them without touching OPTIND. A place
     // that is not inside a group of options starts that argument afresh.
@@ -270,6 +270,5 @@ pub fn getoptsCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
         return finish(sh, name, &cbuf, idx + 2, 0, 0);
     }
     sh.unsetVar("OPTARG") catch {};
-    idx += 0;
     return finish(sh, name, &cbuf, idx + 1, if (more) sub else 0, 0);
 }

@@ -329,7 +329,8 @@ pub const Shell = struct {
                 self.vars.getPtr(e.key_ptr.*).?.exported = true;
             }
         }
-        if (self.getVar("IFS") == null or true) try self.setVarRaw("IFS", " \t\n");
+        // whatever the environment says (POSIX)
+        try self.setVarRaw("IFS", " \t\n");
         self.vars.getPtr("IFS").?.exported = false;
         if (self.getVar("PATH") == null) try self.setVarRaw("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin");
         try self.setVarRaw("OPTIND", "1");
@@ -339,7 +340,6 @@ pub const Shell = struct {
         var ppid_buf: [16]u8 = undefined;
         try self.setVarRaw("PPID", std.fmt.bufPrint(&ppid_buf, "{d}", .{sys.getppid()}) catch "");
         try self.initPwd();
-        for ([_]u8{ 2, 3, 15 }) |s| _ = s;
         for (1..sys.nsig) |i| self.inherited_ignore[i] = sys.getSignal(@intCast(i)) == .ignore;
         // While SIGCHLD is ignored the kernel reaps children itself and their
         // statuses are lost, so the shell never leaves it ignored. Programs it
@@ -520,9 +520,7 @@ pub const Shell = struct {
         v.value = null;
         // unset also drops the export attribute (dash, FreeBSD sh): a later
         // assignment does not export again.
-        if (!v.readonly) {
-            if (self.vars.fetchRemove(name)) |kv| self.gpa.free(kv.key);
-        }
+        if (self.vars.fetchRemove(name)) |kv| self.gpa.free(kv.key);
     }
 
     pub fn setExported(self: *Shell, name: []const u8, on: bool) Allocator.Error!void {

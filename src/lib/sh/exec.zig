@@ -586,7 +586,7 @@ fn execInner(sh: *Shell, node: *const Node) u8 {
             sh.line = node.line;
             return execSimple(sh, node, s, false);
         },
-        .pipeline => |p| return execPipeline(sh, node, p.negate, p.commands),
+        .pipeline => |p| return execPipeline(sh, p.negate, p.commands),
         .and_or => |ao| {
             const l = execCondition(sh, ao.left);
             if (sh.flow != .none) return l;
@@ -646,7 +646,7 @@ fn execInner(sh: *Shell, node: *const Node) u8 {
 fn spawnBackground(sh: *Shell, node: *const Node) u8 {
     jobs.reap(sh);
     if (node.kind == .pipeline and node.kind.pipeline.commands.len > 1 and !node.kind.pipeline.negate) {
-        return runStagesBg(sh, node.kind.pipeline.commands);
+        return runStages(sh, node.kind.pipeline.commands, true);
     }
     const job = jobs.create(sh);
     if (job != null and !useJobs(sh)) job.?.grouped = false;
@@ -658,8 +658,7 @@ fn spawnBackground(sh: *Shell, node: *const Node) u8 {
     return 0;
 }
 
-fn execPipeline(sh: *Shell, node: *const Node, negate: bool, cmds: []const *const Node) u8 {
-    _ = node;
+fn execPipeline(sh: *Shell, negate: bool, cmds: []const *const Node) u8 {
     if (negate) sh.noerrexit += 1;
     defer if (negate) {
         sh.noerrexit -= 1;
@@ -668,7 +667,7 @@ fn execPipeline(sh: *Shell, node: *const Node, negate: bool, cmds: []const *cons
     if (cmds.len == 1) {
         st = execNode(sh, cmds[0]);
     } else {
-        st = runStages(sh, cmds);
+        st = runStages(sh, cmds, false);
     }
     // `! break` and `! return` leave the status alone: the jump happens first
     if (negate) return if (sh.flow != .none) st else @intFromBool(st == 0);
@@ -676,21 +675,10 @@ fn execPipeline(sh: *Shell, node: *const Node, negate: bool, cmds: []const *cons
     return st;
 }
 
-fn runStagesBg(sh: *Shell, cmds: []const *const Node) u8 {
-    const r = runStagesImpl(sh, cmds, true);
-    return r;
-}
-
-fn runStages(sh: *Shell, cmds: []const *const Node) u8 {
-    return runStagesImpl(sh, cmds, false);
-}
-
-fn runStagesImpl(sh: *Shell, cmds: []const *const Node, bg: bool) u8 {
+fn runStages(sh: *Shell, cmds: []const *const Node, bg: bool) u8 {
     const gpa = sh.gpa;
     var pids = gpa.alloc(i32, cmds.len) catch |oe| return sh.oom(oe);
     defer gpa.free(pids);
-    var fds: std.ArrayList(i32) = .empty;
-    defer fds.deinit(gpa);
     var prev_read: ?i32 = null;
     var spawned: usize = 0;
     const job: ?*jobs.Job = if (useJobs(sh) or bg) jobs.create(sh) else null;

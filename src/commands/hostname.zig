@@ -65,7 +65,7 @@ pub fn main(ctx: cli.Context) u8 {
                         .unwanted_value => |name| cli.warn(ctx, "option '--{s}' doesn't allow an argument", .{name}),
                         .missing_value => |name| cli.warn(ctx, "option '--{s}' requires an argument", .{name}),
                     }
-                    return usage(ctx, true);
+                    return usage(ctx);
                 },
             };
             switch (option.tag) {
@@ -105,7 +105,7 @@ pub fn main(ctx: cli.Context) u8 {
                         i += 1;
                         if (i >= ctx.args.len) {
                             cli.warn(ctx, "option requires an argument -- 'F'", .{});
-                            return usage(ctx, true);
+                            return usage(ctx);
                         }
                         file = ctx.args[i];
                     }
@@ -113,7 +113,7 @@ pub fn main(ctx: cli.Context) u8 {
                 },
                 else => {
                     cli.warn(ctx, "invalid option -- '{c}'", .{a[j]});
-                    return usage(ctx, true);
+                    return usage(ctx);
                 },
             }
         }
@@ -265,7 +265,7 @@ fn display(ctx: cli.Context, show: Show, node: []const u8, nis: []const u8) u8 {
 
 /// The reference prints its usage text on standard output and exits 255, for
 /// -h and --help as well as for bad options.
-fn usage(ctx: cli.Context, _: bool) u8 {
+fn usage(ctx: cli.Context) u8 {
     _ = cli.writeStdout(ctx, help_text);
     return 255;
 }
@@ -277,7 +277,7 @@ fn usageStderr(ctx: cli.Context) u8 {
 }
 
 fn help(ctx: cli.Context) u8 {
-    return usage(ctx, false);
+    return usage(ctx);
 }
 
 /// As hostname 3.25 prints it, which the tests compare. Unlike it, the other

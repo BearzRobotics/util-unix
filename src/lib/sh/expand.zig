@@ -150,7 +150,7 @@ fn part(x: *X, p: ast.Part, text_flag: u8) Error!void {
         },
         .tilde => |u| try tilde(x, u, false),
         .atilde => |u| try tilde(x, u, true),
-        .param => |pp| try param(x, pp, text_flag),
+        .param => |pp| try param(x, pp),
         .cmdsub => |c| {
             const out = if (c.body) |b| try exec.substitute(x.sh, x.a, b) else "";
             try x.putAll(out, if (c.quoted) quoted else field);
@@ -369,7 +369,7 @@ fn joined(x: *X, pv: PV) Error![]const u8 {
     }
 }
 
-fn param(x: *X, p: *const ast.Param, text_flag: u8) Error!void {
+fn param(x: *X, p: *const ast.Param) Error!void {
     const sh = x.sh;
     if (p.op == .bad_subst) {
         sh.diagKind(.bad_substitution, p.name, "Bad substitution");
@@ -400,12 +400,7 @@ fn param(x: *X, p: *const ast.Param, text_flag: u8) Error!void {
     };
     const missing = if (p.colon) is_empty else is_unset;
     switch (p.op) {
-        .bad_subst => {
-            sh.diagKind(.bad_substitution, p.name, "Bad substitution");
-            sh.status = 2;
-            sh.flow = .exit_shell;
-            return error.Fatal;
-        },
+        .bad_subst => unreachable, // returned above
         .plain => {
             if (is_unset and sh.flags.nounset and !multi) return fatal(sh, .unset_variable, p.name, "{s}: parameter not set", .{p.name});
             try emit(x, pv, p.name, p.quoted);
@@ -499,7 +494,6 @@ fn param(x: *X, p: *const ast.Param, text_flag: u8) Error!void {
             if (p.quoted) x.marker = true;
         },
     }
-    _ = text_flag;
 }
 
 /// Remove the shortest/longest prefix/suffix of `v` matching `pat`.

@@ -10,7 +10,7 @@ const Allocator = std.mem.Allocator;
 const shell = @import("../shell.zig");
 
 /// Process backslash escapes of `echo`/`%b`; returns false at `\c`.
-fn escapes(a: Allocator, out: *std.ArrayList(u8), s: []const u8, is_b: bool) Allocator.Error!bool {
+fn escapes(a: Allocator, out: *std.ArrayList(u8), s: []const u8) Allocator.Error!bool {
     var i: usize = 0;
     while (i < s.len) : (i += 1) {
         const c = s[i];
@@ -41,7 +41,6 @@ fn escapes(a: Allocator, out: *std.ArrayList(u8), s: []const u8, is_b: bool) All
             },
             '1'...'7' => |d| {
                 // \ddd (also in a %b operand, as dash, bash and FreeBSD sh)
-                _ = is_b;
                 var v: u32 = d - '0';
                 var n: usize = 0;
                 while (n < 2 and i + 1 < s.len and s[i + 1] >= '0' and s[i + 1] <= '7') : (n += 1) {
@@ -72,7 +71,7 @@ pub fn echoCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
     while (i < args.len and go) : (i += 1) {
         if (!first) out.append(a, ' ') catch |oe| return sh.oom(oe);
         first = false;
-        go = escapes(a, &out, args[i], false) catch |oe| return sh.oom(oe);
+        go = escapes(a, &out, args[i]) catch |oe| return sh.oom(oe);
     }
     if (go and newline) out.append(a, '\n') catch |oe| return sh.oom(oe);
     if (!sh.out(out.items)) {
@@ -306,7 +305,7 @@ const Run = struct {
             try self.out.append(self.a, fmt[j]);
         } else {
             var escaped: std.ArrayList(u8) = .empty;
-            _ = try escapes(self.a, &escaped, fmt[at .. at + 2], true);
+            _ = try escapes(self.a, &escaped, fmt[at .. at + 2]);
             try self.out.appendSlice(self.a, escaped.items);
         }
         return at + 1;
@@ -353,7 +352,7 @@ const Run = struct {
     /// `%b`: the argument with its escapes; `\c` in it ends the output.
     fn escapedString(self: *Run, body: *std.ArrayList(u8), arg: []const u8, spec: Spec) Allocator.Error!void {
         var escaped: std.ArrayList(u8) = .empty;
-        const goes_on = try escapes(self.a, &escaped, arg, true);
+        const goes_on = try escapes(self.a, &escaped, arg);
         var text: []const u8 = escaped.items;
         if (spec.prec) |n| text = text[0..@min(n, text.len)];
         try body.appendSlice(self.a, text);

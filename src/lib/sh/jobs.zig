@@ -501,8 +501,6 @@ pub fn format(sh: *const Shell, a: Allocator, out: *std.ArrayList(u8), j: *const
         return;
     }
     const mk = marker(sh, j);
-    try out.append(a, '\n');
-    out.items.len -= 1;
     if (mode == .short or j.procs.items.len == 0) {
         const head = try std.fmt.allocPrint(a, "[{d}] {c} {s}", .{ j.id, mk, jobStateText(a, j) });
         try out.appendSlice(a, head);

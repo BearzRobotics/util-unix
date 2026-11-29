@@ -172,7 +172,6 @@ pub fn main(ctx: cli.Context) u8 {
         cli.warn(ctx, "memory exhausted", .{});
         return 1;
     };
-    rep.flush();
     if (rep.write_error) |e| {
         cli.writeError(ctx, e);
         return 1;
@@ -200,15 +199,6 @@ fn contextErrText(e: anyerror) []const u8 {
 const Reporter = struct {
     ctx: cli.Context,
     write_error: ?anyerror = null,
-    out_buf: [512]u8 = undefined,
-    out_len: usize = 0,
-
-    fn flush(r: *Reporter) void {
-        if (r.out_len > 0) Io.File.stdout().writeStreamingAll(r.ctx.io, r.out_buf[0..r.out_len]) catch |e| {
-            r.write_error = e;
-        };
-        r.out_len = 0;
-    }
 
     fn onEvent(context: ?*anyopaque, ev: chcon.Event) void {
         const r: *Reporter = @ptrCast(@alignCast(context.?));

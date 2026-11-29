@@ -1404,7 +1404,7 @@ pub const Parser = struct {
     fn parseIf(self: *Parser) Error!*const Node {
         const ot = try self.next(); // `if` or `elif`
         const line = ot.line;
-        try self.pushOpener(if (self.openers.items.len > 0 and false) "elif" else "if", ot);
+        try self.pushOpener("if", ot);
         defer self.popOpener();
         const cond = (try self.parseList(.compound)) orelse return self.unexpected(try self.peek(), "then");
         try self.expectReserved(.kw_then);

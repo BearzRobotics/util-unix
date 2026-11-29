@@ -85,7 +85,7 @@ pub const Target = struct { pos: usize, inclusive: bool };
 
 /// The cursor position a motion key leads to, or null when it is not a
 /// motion or fails.
-pub fn viMotion(self: *Editor, c: u21, count: usize, have_count: bool, find_ch: ?u21) ?Target {
+pub fn viMotion(self: *Editor, c: u21, count: usize, find_ch: ?u21) ?Target {
     const s = self.buf.items;
     switch (c) {
         'h', 8, 127 => {
@@ -149,10 +149,7 @@ pub fn viMotion(self: *Editor, c: u21, count: usize, have_count: bool, find_ch: 
             };
             return self.viFindRepeat(kind, f.ch, count);
         },
-        else => {
-            _ = have_count;
-            return null;
-        },
+        else => return null,
     }
 }
 
@@ -170,10 +167,7 @@ pub fn viFindRepeat(self: *Editor, kind: u8, ch: u21, count: usize) ?Target {
     var left = count;
     switch (kind) {
         'f', 't' => {
-            var search_from = self.nextBoundary(p);
-            // a repeated `t` must not stay in place
-            if (kind == 't' and count == 1 and search_from < s.len and std.mem.startsWith(u8, s[search_from..], needle) and false) search_from = self.nextBoundary(search_from);
-            var q = search_from;
+            var q = self.nextBoundary(p);
             while (left > 0) {
                 const idx = std.mem.indexOfPos(u8, s, q, needle) orelse return null;
                 p = idx;
@@ -182,10 +176,9 @@ pub fn viFindRepeat(self: *Editor, kind: u8, ch: u21, count: usize) ?Target {
             }
             if (kind == 't') {
                 p = self.prevBoundary(p);
-                if (p <= self.cur and true) {
-                    // `t` next to the cursor does not move
-                    if (p == self.cur) return null;
-                }
+                // a match right after the cursor leaves nowhere to go, for a
+                // repeat with `;` too
+                if (p == self.cur) return null;
             }
             return .{ .pos = p, .inclusive = true };
         },
@@ -225,10 +218,9 @@ pub fn viDelete(self: *Editor, from: usize, to: usize, save: bool) void {
     self.cur = from;
 }
 
-pub fn viOperate(self: *Editor, op: ViPending, from_in: usize, tgt: Target) void {
+pub fn viOperate(self: *Editor, op: ViPending, tgt: Target) void {
     var from = self.cur;
     var to = tgt.pos;
-    _ = from_in;
     if (to < from) {
         std.mem.swap(usize, &from, &to);
     } else if (tgt.inclusive) to = self.nextBoundary(to);
@@ -254,7 +246,7 @@ pub fn viOperate(self: *Editor, op: ViPending, from_in: usize, tgt: Target) void
 
 pub fn viKey(self: *Editor, k: Key) void {
     // record for `.`
-    if (!self.vi_replaying and !(self.vi_insert and self.vi_rec.items.len == 0 and false)) {
+    if (!self.vi_replaying) {
         self.vi_rec.append(self.gpa, k) catch {};
     }
     if (self.vi_insert) {
@@ -553,7 +545,7 @@ pub fn viCommandKey(self: *Editor, k: Key) void {
         },
         27 => {},
         else => {
-            if (self.viMotion(c, count, have_count, null)) |t| {
+            if (self.viMotion(c, count, null)) |t| {
                 self.cur = t.pos;
             } else {
                 // unknown commands and failed motions alert
@@ -685,23 +677,23 @@ fn viOperatorMotion(self: *Editor, c: u21, count: usize, have_count: bool) void 
     self.vi_count = null;
     var motion_c = c;
     if (op == .c and (c == 'w' or c == 'W')) motion_c = if (c == 'w') 'e' else 'E';
-    var tgt = self.viMotion(motion_c, mcount, true, null) orelse {
+    var tgt = self.viMotion(motion_c, mcount, null) orelse {
         // `cw` on the last character or ` ` still works: treat as end
         if (op == .c and (c == 'w' or c == 'W') and self.cur < self.buf.items.len) {
-            self.viOperate(op, self.cur, .{ .pos = self.cur, .inclusive = true });
+            self.viOperate(op, .{ .pos = self.cur, .inclusive = true });
             return;
         }
         self.alert();
         return;
     };
     if (op == .c and (c == 'w' or c == 'W') and isBlank(self.buf.items[self.cur])) {
-        tgt = self.viMotion(c, mcount, true, null) orelse tgt;
+        tgt = self.viMotion(c, mcount, null) orelse tgt;
         tgt.inclusive = false;
     }
     // `dw` on the last word deletes to the end of the line
     if ((c == 'w' or c == 'W') and op != .c and tgt.pos == self.cur) tgt.pos = self.buf.items.len;
     if ((c == 'w' or c == 'W') and op != .c and tgt.pos >= self.lastCharPos() and tgt.pos < self.buf.items.len and self.viNextWord(self.cur, if (c == 'w') .word else .big) >= self.buf.items.len) tgt.pos = self.buf.items.len;
-    self.viOperate(op, self.cur, tgt);
+    self.viOperate(op, tgt);
 }
 
 /// The character that completes d, c or y with f, F, t or T.
@@ -711,7 +703,7 @@ fn viOperatorFind(self: *Editor, c: u21) void {
     const cnt = self.vi_count orelse 1;
     self.vi_count = null;
     if (self.viFind(self.vi_op_find, c, cnt)) |t| {
-        self.viOperate(op, self.cur, t);
+        self.viOperate(op, t);
     } else self.alert();
 }
 

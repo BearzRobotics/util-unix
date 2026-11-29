@@ -289,13 +289,6 @@ const Reporter = struct {
         const user = c.new_user;
         const group = c.new_group;
 
-        if (c.status == .not_applied) {
-            w.print("neither symbolic link {f} nor referent has been changed\n", .{path}) catch return;
-            w.flush() catch {};
-            if (out.err) |e| self.write_error = e;
-            return;
-        }
-
         const old_spec = Spec.of(if (user != null) c.old_user else null, if (group != null) c.old_group else null);
         const new_spec = Spec.of(user, group);
 
@@ -330,7 +323,6 @@ const Reporter = struct {
                 w.print("group of {f} retained as {f}\n", .{ path, old }) catch {}
             else
                 w.print("ownership of {f} retained\n", .{path}) catch {},
-            .not_applied => unreachable,
         }
         w.flush() catch {};
         if (out.err) |e| self.write_error = e;

@@ -42,8 +42,6 @@ pub const ChangeStatus = enum {
     succeeded,
     failed,
     no_change_requested,
-    /// `-h` on a system that cannot change a link's own owner.
-    not_applied,
 };
 
 /// What happened to one file; only produced for `-c` / `-v`.
@@ -343,9 +341,6 @@ const Engine = struct {
             return false;
         }
 
-        // Linux can always change a symbolic link's own owner, so the
-        // "not applied" outcome GNU has for other systems never arises here.
-        const symlink_changed = true;
         if (do_chown) {
             var cause: ?anyerror = null;
             if (!o.dereference) {
@@ -372,10 +367,10 @@ const Engine = struct {
         }
 
         if (o.verbosity != .off) {
-            const changed = (do_chown and ok and symlink_changed) and
+            const changed = (do_chown and ok) and
                 !((o.uid == null or o.uid.? == file_stats.uid) and (o.gid == null or o.gid.? == file_stats.gid));
             if (changed or o.verbosity == .verbose) {
-                const status: ChangeStatus = if (!ok) .failed else if (!symlink_changed) .not_applied else if (!changed) .no_change_requested else .succeeded;
+                const status: ChangeStatus = if (!ok) .failed else if (!changed) .no_change_requested else .succeeded;
                 e.describeChange(file_stats, status);
             }
         }

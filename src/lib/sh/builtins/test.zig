@@ -17,10 +17,8 @@ const T = struct {
     sh: *Shell,
     args: []const []const u8,
     i: usize = 0,
-    name: []const u8,
     err: [160]u8 = undefined,
     err_len: usize = 0,
-    st: u8 = 0,
 
     fn fail(self: *T, comptime fmt: []const u8, a: anytype) TestErr {
         const m = diagmod.bounded(&self.err, fmt, a);
@@ -240,7 +238,7 @@ fn evalCounted(t: *T, args: []const []const u8) TestErr!bool {
 }
 
 fn runTest(sh: *Shell, name: []const u8, args: []const []const u8) u8 {
-    var t: T = .{ .sh = sh, .args = args, .name = name };
+    var t: T = .{ .sh = sh, .args = args };
     const r = evalCounted(&t, args) catch {
         sh.diagCmdK(.test_error, null, name, "{s}", .{t.err[0..t.err_len]});
         return 2;
