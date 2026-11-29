@@ -187,213 +187,249 @@ pub fn printfCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
         sh.diagCmdK(.usage, null, "printf", "usage: printf format [arg ...]", .{});
         return 2;
     }
-    const fmt = args[i];
-    i += 1;
-    const rest = args[i..];
-    var out: std.ArrayList(u8) = .empty;
-    var ai: usize = 0;
-    var st: u8 = 0;
-    while (true) {
-        const start_ai = ai;
-        var consumed_any = false;
+    var run: Run = .{ .sh = sh, .a = a, .args = args[i + 1 ..] };
+    return run.all(args[i]) catch |oe| sh.oom(oe);
+}
+
+/// One `printf`: the arguments not yet used, what is to be written and the
+/// status so far.
+const Run = struct {
+    sh: *Shell,
+    a: Allocator,
+    args: []const []const u8,
+    /// How many of `args` the directives have taken.
+    used: usize = 0,
+    out: std.ArrayList(u8) = .empty,
+    status: u8 = 0,
+    /// A `%b` argument held `\c`: nothing more is written.
+    stop: bool = false,
+    /// This pass through the format gave a directive an argument.
+    took_one: bool = false,
+
+    fn next(self: *Run) ?[]const u8 {
+        return if (self.used < self.args.len) self.args[self.used] else null;
+    }
+
+    /// The format is used again as long as it takes arguments and some are left.
+    fn all(self: *Run, fmt: []const u8) Allocator.Error!u8 {
+        while (true) {
+            const used_before = self.used;
+            self.took_one = false;
+            if (try self.pass(fmt)) |failed| return failed;
+            if (self.stop) break;
+            if (self.used >= self.args.len or self.used == used_before or !self.took_one) break;
+        }
+        if (!self.sh.out(self.out.items)) {
+            self.sh.diagCmdK(.io_error, "I/O error", "printf", "I/O error", .{});
+            return 1;
+        }
+        return self.status;
+    }
+
+    /// Once through the format. A status when the format cannot go on.
+    fn pass(self: *Run, fmt: []const u8) Allocator.Error!?u8 {
         var k: usize = 0;
-        var stop = false;
-        while (k < fmt.len and !stop) : (k += 1) {
+        while (k < fmt.len and !self.stop) : (k += 1) {
             const c = fmt[k];
             if (c == '\\') {
-                // format-string escapes
-                var j = k + 1;
-                if (j >= fmt.len) {
-                    out.append(a, '\\') catch |oe| return sh.oom(oe);
-                    break;
-                }
-                var tmp: std.ArrayList(u8) = .empty;
-                // \NNN octal (up to three digits) as in the format
-                if (fmt[j] >= '0' and fmt[j] <= '7') {
-                    var v: u32 = 0;
-                    var n: usize = 0;
-                    while (n < 3 and j < fmt.len and fmt[j] >= '0' and fmt[j] <= '7') : (n += 1) {
-                        v = v * 8 + (fmt[j] - '0');
-                        j += 1;
-                    }
-                    out.append(a, @truncate(v)) catch |oe| return sh.oom(oe);
-                    k = j - 1;
-                    continue;
-                }
-                const seg = fmt[k .. k + 2];
-                if (fmt[j] == '"' or fmt[j] == '\'') {
-                    out.append(a, fmt[j]) catch |oe| return sh.oom(oe);
-                } else {
-                    _ = escapes(a, &tmp, seg, true) catch |oe| return sh.oom(oe);
-                    out.appendSlice(a, tmp.items) catch |oe| return sh.oom(oe);
-                }
-                k += 1;
+                k = try self.formatEscape(fmt, k);
                 continue;
             }
             if (c != '%') {
-                out.append(a, c) catch |oe| return sh.oom(oe);
+                try self.out.append(self.a, c);
                 continue;
             }
             k += 1;
-            if (k >= fmt.len) {
-                sh.diagCmdK(.usage, null, "printf", "%: invalid directive", .{});
-                _ = sh.out(out.items);
-                return 1;
-            }
+            if (k >= fmt.len) return self.badDirective(1, "%: invalid directive", .{});
             if (fmt[k] == '%') {
-                out.append(a, '%') catch |oe| return sh.oom(oe);
+                try self.out.append(self.a, '%');
                 continue;
             }
-            // flags, width, precision
-            var left = false;
-            var plus = false;
-            var space = false;
-            var alt = false;
-            var zero = false;
-            while (k < fmt.len) : (k += 1) switch (fmt[k]) {
-                '-' => left = true,
-                '+' => plus = true,
-                ' ' => space = true,
-                '#' => alt = true,
-                '0' => zero = true,
-                else => break,
-            };
-            var width: usize = 0;
-            if (k < fmt.len and fmt[k] == '*') {
-                const v = if (ai < rest.len) printfNumber(sh, rest[ai], &st) else 0;
-                ai += 1;
-                if (v < 0) {
-                    left = true;
-                    width = @abs(v);
-                } else width = @intCast(v);
-                k += 1;
-            } else while (k < fmt.len and std.ascii.isDigit(fmt[k])) : (k += 1) width = width *| 10 +| (fmt[k] - '0');
-            var prec: ?usize = null;
-            if (k < fmt.len and fmt[k] == '.') {
-                k += 1;
-                var p: usize = 0;
-                if (k < fmt.len and fmt[k] == '*') {
-                    const v = if (ai < rest.len) printfNumber(sh, rest[ai], &st) else 0;
-                    ai += 1;
-                    // a negative one counts as none (C, and so POSIX)
-                    if (v >= 0) {
-                        p = @intCast(v);
-                        prec = p;
-                    }
-                    k += 1;
-                } else {
-                    while (k < fmt.len and std.ascii.isDigit(fmt[k])) : (k += 1) p = p *| 10 +| (fmt[k] - '0');
-                    prec = p;
-                }
-            }
-            if (k >= fmt.len) {
-                sh.diagCmdK(.usage, null, "printf", "%: invalid directive", .{});
-                _ = sh.out(out.items);
-                return 1;
-            }
+            var spec = self.readSpec(fmt, &k);
+            if (k >= fmt.len) return self.badDirective(1, "%: invalid directive", .{});
             const conv = fmt[k];
             // for a string the precision only cuts, so any value will do
             const cuts = conv == 's' or conv == 'b';
-            if (width > fmtfloat.max_precision or (!cuts and (prec orelse 0) > fmtfloat.max_precision)) {
-                sh.diagCmdK(.usage, null, "printf", "field width or precision too large", .{});
-                _ = sh.out(out.items);
-                return 2;
+            if (spec.width > fmtfloat.max_precision or (!cuts and (spec.prec orelse 0) > fmtfloat.max_precision)) {
+                return self.badDirective(2, "field width or precision too large", .{});
             }
-            const arg: ?[]const u8 = if (ai < rest.len) rest[ai] else null;
-            if (arg != null) consumed_any = true;
+            const arg = self.next();
+            if (arg != null) self.took_one = true;
             var body: std.ArrayList(u8) = .empty;
             switch (conv) {
                 's' => {
-                    ai += 1;
-                    var s = arg orelse "";
-                    if (prec) |p| s = s[0..@min(p, s.len)];
-                    body.appendSlice(a, s) catch |oe| return sh.oom(oe);
+                    var text = arg orelse "";
+                    if (spec.prec) |n| text = text[0..@min(n, text.len)];
+                    try body.appendSlice(self.a, text);
                 },
-                'b' => {
-                    ai += 1;
-                    var tmp: std.ArrayList(u8) = .empty;
-                    const cont_ = escapes(a, &tmp, arg orelse "", true) catch |oe| return sh.oom(oe);
-                    var s: []const u8 = tmp.items;
-                    if (prec) |p| s = s[0..@min(p, s.len)];
-                    body.appendSlice(a, s) catch |oe| return sh.oom(oe);
-                    if (!cont_) stop = true;
-                },
-                'c' => {
-                    ai += 1;
-                    if (arg) |s| if (s.len > 0) body.append(a, s[0]) catch |oe| return sh.oom(oe);
-                },
-                'd', 'i' => {
-                    ai += 1;
-                    const v = if (arg) |s| printfNumber(sh, s, &st) else 0;
-                    var digits: std.ArrayList(u8) = .empty;
-                    const mag: u64 = if (v < 0) @as(u64, @bitCast(-%v)) else @intCast(v);
-                    digits.print(a, "{d}", .{mag}) catch |oe| return sh.oom(oe);
-                    if (prec) |p| padDigits(a, &digits, p, mag == 0) catch |oe| return sh.oom(oe);
-                    const sign: []const u8 = if (v < 0) "-" else if (plus) "+" else if (space) " " else "";
-                    padNum(a, &body, sign, digits.items, width, left, zero and prec == null) catch |oe| return sh.oom(oe);
-                    width = 0;
-                },
-                'u', 'o', 'x', 'X' => {
-                    ai += 1;
-                    const v: u64 = @bitCast(if (arg) |s| printfNumberK(sh, s, &st, true) else 0);
-                    var digits: std.ArrayList(u8) = .empty;
-                    switch (conv) {
-                        'u' => digits.print(a, "{d}", .{v}) catch |oe| return sh.oom(oe),
-                        'o' => digits.print(a, "{o}", .{v}) catch |oe| return sh.oom(oe),
-                        'x' => digits.print(a, "{x}", .{v}) catch |oe| return sh.oom(oe),
-                        else => digits.print(a, "{X}", .{v}) catch |oe| return sh.oom(oe),
-                    }
-                    // `%#.0o` of zero is still "0"
-                    if (prec) |p| padDigits(a, &digits, p, v == 0 and !(alt and conv == 'o')) catch |oe| return sh.oom(oe);
-                    // `#` makes octal start with a 0, which the precision may have done
-                    const zero_first = digits.items.len > 0 and digits.items[0] == '0';
-                    const pre: []const u8 = if (alt and v != 0) (if (conv == 'x') "0x" else if (conv == 'X') "0X" else if (conv == 'o' and !zero_first) "0" else "") else "";
-                    padNum(a, &body, pre, digits.items, width, left, zero and prec == null) catch |oe| return sh.oom(oe);
-                    width = 0;
-                },
-                'e', 'E', 'f', 'F', 'g', 'G', 'a', 'A' => {
-                    ai += 1;
-                    const x = if (arg) |s| printfFloat(sh, s, &st) else 0.0;
-                    const r = fmtfloat.format(a, x, .{ .conv = conv, .prec = prec, .alt = alt }) catch |oe| return sh.oom(oe);
-                    const sign: []const u8 = if (r.neg) "-" else if (plus) "+" else if (space) " " else "";
-                    const hex_prefix: usize = if (std.ascii.toLower(conv) == 'a' and r.finite) 2 else 0;
-                    if (zero and !left and r.finite and width > sign.len + r.body.len) {
-                        // zeros go after the sign (and the 0x of %a)
-                        body.appendSlice(a, sign) catch |oe| return sh.oom(oe);
-                        body.appendSlice(a, r.body[0..hex_prefix]) catch |oe| return sh.oom(oe);
-                        body.appendNTimes(a, '0', width - sign.len - r.body.len) catch |oe| return sh.oom(oe);
-                        body.appendSlice(a, r.body[hex_prefix..]) catch |oe| return sh.oom(oe);
-                    } else {
-                        body.appendSlice(a, sign) catch |oe| return sh.oom(oe);
-                        body.appendSlice(a, r.body) catch |oe| return sh.oom(oe);
-                    }
-                },
-                else => {
-                    sh.diagCmdK(.usage, null, "printf", "%{c}: invalid directive", .{conv});
-                    _ = sh.out(out.items);
-                    return 2; // dash; FreeBSD sh and bash say 1, POSIX only wants non-zero
-                },
+                'b' => try self.escapedString(&body, arg orelse "", spec),
+                'c' => if (arg) |text| if (text.len > 0) try body.append(self.a, text[0]),
+                'd', 'i' => try self.signed(&body, arg, &spec),
+                'u', 'o', 'x', 'X' => try self.unsigned(&body, arg, &spec, conv),
+                'e', 'E', 'f', 'F', 'g', 'G', 'a', 'A' => try self.floating(&body, arg, spec, conv),
+                // dash; FreeBSD sh and bash say 1, POSIX only wants non-zero
+                else => return self.badDirective(2, "%{c}: invalid directive", .{conv}),
             }
-            // pad strings
-            if (body.items.len < width) {
-                const pad = width - body.items.len;
-                if (left) {
-                    out.appendSlice(a, body.items) catch |oe| return sh.oom(oe);
-                    out.appendNTimes(a, ' ', pad) catch |oe| return sh.oom(oe);
-                } else {
-                    out.appendNTimes(a, ' ', pad) catch |oe| return sh.oom(oe);
-                    out.appendSlice(a, body.items) catch |oe| return sh.oom(oe);
-                }
-            } else out.appendSlice(a, body.items) catch |oe| return sh.oom(oe);
+            self.used += 1;
+            try self.pad(body.items, spec);
         }
-        if (stop) break;
-        if (ai >= rest.len or ai == start_ai or !consumed_any) break;
+        return null;
     }
-    if (!sh.out(out.items)) {
-        sh.diagCmdK(.io_error, "I/O error", "printf", "I/O error", .{});
-        return 1;
+
+    /// Write what came before the directive, say what is wrong with it and end.
+    fn badDirective(self: *Run, status: u8, comptime message: []const u8, values: anytype) u8 {
+        self.sh.diagCmdK(.usage, null, "printf", message, values);
+        _ = self.sh.out(self.out.items);
+        return status;
     }
-    return st;
+
+    /// The escape at `fmt[at]`, a backslash in the format. Returns the index
+    /// of the last character it took.
+    fn formatEscape(self: *Run, fmt: []const u8, at: usize) Allocator.Error!usize {
+        var j = at + 1;
+        if (j >= fmt.len) {
+            try self.out.append(self.a, '\\');
+            return at;
+        }
+        // \NNN octal (up to three digits) as in the format
+        if (fmt[j] >= '0' and fmt[j] <= '7') {
+            var v: u32 = 0;
+            var n: usize = 0;
+            while (n < 3 and j < fmt.len and fmt[j] >= '0' and fmt[j] <= '7') : (n += 1) {
+                v = v * 8 + (fmt[j] - '0');
+                j += 1;
+            }
+            try self.out.append(self.a, @truncate(v));
+            return j - 1;
+        }
+        if (fmt[j] == '"' or fmt[j] == '\'') {
+            try self.out.append(self.a, fmt[j]);
+        } else {
+            var escaped: std.ArrayList(u8) = .empty;
+            _ = try escapes(self.a, &escaped, fmt[at .. at + 2], true);
+            try self.out.appendSlice(self.a, escaped.items);
+        }
+        return at + 1;
+    }
+
+    /// Flags, width and precision; `*` takes an argument. Leaves `k` at the
+    /// conversion, or past the end.
+    fn readSpec(self: *Run, fmt: []const u8, k: *usize) Spec {
+        var spec: Spec = .{};
+        while (k.* < fmt.len) : (k.* += 1) switch (fmt[k.*]) {
+            '-' => spec.left = true,
+            '+' => spec.plus = true,
+            ' ' => spec.space = true,
+            '#' => spec.alt = true,
+            '0' => spec.zero = true,
+            else => break,
+        };
+        if (k.* < fmt.len and fmt[k.*] == '*') {
+            const v = self.starValue();
+            if (v < 0) {
+                spec.left = true;
+                spec.width = @abs(v);
+            } else spec.width = @intCast(v);
+            k.* += 1;
+        } else spec.width = readCount(fmt, k);
+        if (k.* < fmt.len and fmt[k.*] == '.') {
+            k.* += 1;
+            if (k.* < fmt.len and fmt[k.*] == '*') {
+                const v = self.starValue();
+                // a negative one counts as none (C, and so POSIX)
+                if (v >= 0) spec.prec = @intCast(v);
+                k.* += 1;
+            } else spec.prec = readCount(fmt, k);
+        }
+        return spec;
+    }
+
+    fn starValue(self: *Run) i64 {
+        const v = if (self.next()) |text| printfNumber(self.sh, text, &self.status) else 0;
+        self.used += 1;
+        return v;
+    }
+
+    /// `%b`: the argument with its escapes; `\c` in it ends the output.
+    fn escapedString(self: *Run, body: *std.ArrayList(u8), arg: []const u8, spec: Spec) Allocator.Error!void {
+        var escaped: std.ArrayList(u8) = .empty;
+        const goes_on = try escapes(self.a, &escaped, arg, true);
+        var text: []const u8 = escaped.items;
+        if (spec.prec) |n| text = text[0..@min(n, text.len)];
+        try body.appendSlice(self.a, text);
+        if (!goes_on) self.stop = true;
+    }
+
+    /// `%d` and `%i`. The width is used up here, zeros included.
+    fn signed(self: *Run, body: *std.ArrayList(u8), arg: ?[]const u8, spec: *Spec) Allocator.Error!void {
+        const v = if (arg) |text| printfNumber(self.sh, text, &self.status) else 0;
+        var digits: std.ArrayList(u8) = .empty;
+        const mag: u64 = if (v < 0) @as(u64, @bitCast(-%v)) else @intCast(v);
+        try digits.print(self.a, "{d}", .{mag});
+        if (spec.prec) |n| try padDigits(self.a, &digits, n, mag == 0);
+        const sign: []const u8 = if (v < 0) "-" else if (spec.plus) "+" else if (spec.space) " " else "";
+        try padNum(self.a, body, sign, digits.items, spec.width, spec.left, spec.zero and spec.prec == null);
+        spec.width = 0;
+    }
+
+    /// `%u`, `%o`, `%x` and `%X`.
+    fn unsigned(self: *Run, body: *std.ArrayList(u8), arg: ?[]const u8, spec: *Spec, conv: u8) Allocator.Error!void {
+        const v: u64 = @bitCast(if (arg) |text| printfNumberK(self.sh, text, &self.status, true) else 0);
+        var digits: std.ArrayList(u8) = .empty;
+        switch (conv) {
+            'u' => try digits.print(self.a, "{d}", .{v}),
+            'o' => try digits.print(self.a, "{o}", .{v}),
+            'x' => try digits.print(self.a, "{x}", .{v}),
+            else => try digits.print(self.a, "{X}", .{v}),
+        }
+        // `%#.0o` of zero is still "0"
+        if (spec.prec) |n| try padDigits(self.a, &digits, n, v == 0 and !(spec.alt and conv == 'o'));
+        // `#` makes octal start with a 0, which the precision may have done
+        const zero_first = digits.items.len > 0 and digits.items[0] == '0';
+        const prefix: []const u8 = if (spec.alt and v != 0) (if (conv == 'x') "0x" else if (conv == 'X') "0X" else if (conv == 'o' and !zero_first) "0" else "") else "";
+        try padNum(self.a, body, prefix, digits.items, spec.width, spec.left, spec.zero and spec.prec == null);
+        spec.width = 0;
+    }
+
+    fn floating(self: *Run, body: *std.ArrayList(u8), arg: ?[]const u8, spec: Spec, conv: u8) Allocator.Error!void {
+        const x = if (arg) |text| printfFloat(self.sh, text, &self.status) else 0.0;
+        const r = try fmtfloat.format(self.a, x, .{ .conv = conv, .prec = spec.prec, .alt = spec.alt });
+        const sign: []const u8 = if (r.neg) "-" else if (spec.plus) "+" else if (spec.space) " " else "";
+        const hex_prefix: usize = if (std.ascii.toLower(conv) == 'a' and r.finite) 2 else 0;
+        try body.appendSlice(self.a, sign);
+        if (spec.zero and !spec.left and r.finite and spec.width > sign.len + r.body.len) {
+            // zeros go after the sign (and the 0x of %a)
+            try body.appendSlice(self.a, r.body[0..hex_prefix]);
+            try body.appendNTimes(self.a, '0', spec.width - sign.len - r.body.len);
+            try body.appendSlice(self.a, r.body[hex_prefix..]);
+        } else try body.appendSlice(self.a, r.body);
+    }
+
+    /// Write a directive's text, filled with blanks to its width.
+    fn pad(self: *Run, body: []const u8, spec: Spec) Allocator.Error!void {
+        const blanks = spec.width -| body.len;
+        if (!spec.left) try self.out.appendNTimes(self.a, ' ', blanks);
+        try self.out.appendSlice(self.a, body);
+        if (spec.left) try self.out.appendNTimes(self.a, ' ', blanks);
+    }
+};
+
+/// What stands between a `%` and its conversion.
+const Spec = struct {
+    left: bool = false,
+    plus: bool = false,
+    space: bool = false,
+    alt: bool = false,
+    zero: bool = false,
+    width: usize = 0,
+    prec: ?usize = null,
+};
+
+/// The digits at `fmt[k.*]`, 0 for none; too many of them saturate.
+fn readCount(fmt: []const u8, k: *usize) usize {
+    var n: usize = 0;
+    while (k.* < fmt.len and std.ascii.isDigit(fmt[k.*])) : (k.* += 1) n = n *| 10 +| (fmt[k.*] - '0');
+    return n;
 }
 
 /// An integer's precision: at least `prec` digits. Zero with precision zero has none.
