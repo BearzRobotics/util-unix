@@ -84,6 +84,16 @@ ctree "links in the tree, -R -h"              -R -h -v a:b:c:d d
 ctree "links in the tree, -R -L"              -R -L -v a:b:c:d d
 ctree "links in the tree, partial -R -L"      -R -L -v -t newt d
 ctree "links in the tree, -R with trailing slash" -R -v a:b:c:d d/
+# -h is at odds with following links; the last of -h and --dereference counts
+ctree "-R -L -h is refused"                   -R -L -h a:b:c:d d
+ctree "-R -H -h is refused, partial"          -R -H -h -t newt d
+ctree "-R -L --dereference -h is refused"     -R -L --dereference -h a:b:c:d d
+ctree "-R -L -h --dereference is not"         -R -L -h --dereference -v a:b:c:d d
+# what is said of a file inside a tree names it as it was reached
+ctree "links in the tree, -R -H"              -R -H -v a:b:c:d d
+ctree "links in the tree, partial -R"         -R -v -t newt d
+ctree "links in the tree, partial -R -h"      -R -h -v -t newt d
+ctree "links in the tree, partial -R -H"      -R -H -v -t newt d
 SETUP=$PLAIN_SETUP
 
 # A directory replaced by a link while the walk is under way must not send the

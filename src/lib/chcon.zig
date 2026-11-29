@@ -60,6 +60,10 @@ pub const ProblemKind = enum {
 pub const Problem = struct {
     kind: ProblemKind,
     path: []const u8,
+    /// The name the file was reached by: below the operand its name in its
+    /// directory, except under `-L`, where it is `path`. GNU's messages about
+    /// changing a file give this one.
+    name: []const u8,
     cause: ?anyerror = null,
     detail: []const u8 = "",
     component: ?selinux.Which = null,
@@ -106,7 +110,13 @@ const Engine = struct {
 
     fn problem(e: *Engine, kind: ProblemKind, cause: ?anyerror) void {
         if (cause) |err| if (err == error.Canceled) return e.io.recancel();
-        e.emit(.{ .problem = .{ .kind = kind, .path = e.path.items, .cause = cause } });
+        e.emit(.{ .problem = .{ .kind = kind, .path = e.path.items, .name = e.path.items, .cause = cause } });
+    }
+
+    /// `problem` for the current entry, which was reached as `name`.
+    fn changeProblem(e: *Engine, kind: ProblemKind, cause: ?anyerror, name: []const u8) void {
+        if (cause) |err| if (err == error.Canceled) return e.io.recancel();
+        e.emit(.{ .problem = .{ .kind = kind, .path = e.path.items, .name = name, .cause = cause } });
     }
 
     fn examine(e: *Engine, parent: Io.Dir, name: []const u8, level: usize) fsown.Error!fsown.Stat {
@@ -216,6 +226,9 @@ const Engine = struct {
     /// Change the context of the current entry.
     fn change(e: *Engine, target: Subject) bool {
         const path = e.path.items;
+        // following links, GNU's walk stays where it is and reaches every file
+        // by its whole path
+        const name = if (target.level > 0 and e.opts.traversal != .logical) target.name else path;
         if (e.opts.verbose) e.emit(.{ .changing = path });
 
         // What the attribute calls are given: the operand's own path, or below
@@ -228,8 +241,8 @@ const Engine = struct {
         if (target.level > 0) {
             const h = fsown.openPath(target.parent, target.name, target.follow) catch |err| {
                 if (e.opts.target == .full) {
-                    e.emit(.{ .problem = .{ .kind = .change_failed, .path = path, .cause = err, .detail = e.opts.target.full } });
-                } else e.problem(.get_failed, err);
+                    e.emit(.{ .problem = .{ .kind = .change_failed, .path = path, .name = name, .cause = err, .detail = e.opts.target.full } });
+                } else e.changeProblem(.get_failed, err, name);
                 return false;
             };
             handle = h;
@@ -249,7 +262,7 @@ const Engine = struct {
         switch (e.opts.target) {
             .full => |ctx| {
                 selinux.setFileContext(at, ctx, follow) catch |err| {
-                    e.emit(.{ .problem = .{ .kind = .change_failed, .path = path, .cause = err, .detail = ctx } });
+                    e.emit(.{ .problem = .{ .kind = .change_failed, .path = path, .name = name, .cause = err, .detail = ctx } });
                     return false;
                 };
                 return true;
@@ -257,9 +270,9 @@ const Engine = struct {
             .partial => |comps| {
                 const old = selinux.getFileContext(e.gpa, at, follow) catch |err| {
                     if (err == error.NoContext) {
-                        e.problem(.unlabeled, null);
+                        e.changeProblem(.unlabeled, null, name);
                     } else {
-                        e.problem(.get_failed, err);
+                        e.changeProblem(.get_failed, err, name);
                     }
                     return false;
                 };
@@ -267,7 +280,7 @@ const Engine = struct {
                 var diag: selinux.Edit = .{};
                 const new = selinux.edit(e.gpa, old, comps, &diag) catch |err| {
                     switch (err) {
-                        error.BadContext => e.emit(.{ .problem = .{ .kind = .create_failed, .path = path, .cause = error.InvalidArgument, .detail = old } }),
+                        error.BadContext => e.emit(.{ .problem = .{ .kind = .create_failed, .path = path, .name = name, .cause = error.InvalidArgument, .detail = old } }),
                         error.BadComponent => {
                             const which = diag.bad.?;
                             const value = switch (which) {
@@ -276,15 +289,15 @@ const Engine = struct {
                                 .type => comps.type.?,
                                 .range => comps.range.?,
                             };
-                            e.emit(.{ .problem = .{ .kind = .set_component_failed, .path = path, .cause = error.InvalidArgument, .detail = value, .component = which } });
+                            e.emit(.{ .problem = .{ .kind = .set_component_failed, .path = path, .name = name, .cause = error.InvalidArgument, .detail = value, .component = which } });
                         },
-                        error.OutOfMemory => e.problem(.change_failed, error.OutOfMemory),
+                        error.OutOfMemory => e.changeProblem(.change_failed, error.OutOfMemory, name),
                     }
                     return false;
                 };
                 defer e.gpa.free(new);
                 selinux.setFileContext(at, new, follow) catch |err| {
-                    e.emit(.{ .problem = .{ .kind = .change_failed, .path = path, .cause = err, .detail = new } });
+                    e.emit(.{ .problem = .{ .kind = .change_failed, .path = path, .name = name, .cause = err, .detail = new } });
                     return false;
                 };
                 return true;

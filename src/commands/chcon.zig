@@ -125,6 +125,10 @@ pub fn main(ctx: cli.Context) u8 {
                 return 1;
             }
             dereference = false;
+        } else if (dereference == false) {
+            // following links and changing them are at odds (GNU, chcon only)
+            cli.warn(ctx, "-R -h requires -P", .{});
+            return 1;
         }
     } else traversal = .physical;
     const follow = dereference != false;
@@ -217,13 +221,13 @@ const Reporter = struct {
                         cli.warn(ctx, "it is dangerous to operate recursively on {f}", .{cli.quoteaf(p.path)});
                         cli.warn(ctx, "use --no-preserve-root to override this failsafe", .{});
                     },
-                    .unlabeled => cli.warn(ctx, "can't apply partial context to unlabeled file {f}", .{cli.quoteaf(p.path)}),
-                    .get_failed => cli.warn(ctx, "failed to get security context of {f}: {s}", .{ cli.quoteaf(p.path), cause }),
+                    .unlabeled => cli.warn(ctx, "can't apply partial context to unlabeled file {f}", .{cli.quoteaf(p.name)}),
+                    .get_failed => cli.warn(ctx, "failed to get security context of {f}: {s}", .{ cli.quoteaf(p.name), cause }),
                     .create_failed => cli.warn(ctx, "failed to create security context: {f}: {s}", .{ cli.quoteC(p.detail), cause }),
                     .set_component_failed => cli.warn(ctx, "failed to set {s} security context component to {f}: {s}", .{ @tagName(p.component.?), cli.quoteC(p.detail), cause }),
                     .file_changed => cli.warn(ctx, "not changing {f}: it was replaced during the walk", .{cli.quoteaf(p.path)}),
                     .proc_unavailable => cli.warn(ctx, "cannot safely change {f}: /proc is not available", .{cli.quoteaf(p.path)}),
-                    .change_failed => cli.warn(ctx, "failed to change context of {f} to {f}: {s}", .{ cli.quoteaf(p.path), cli.quoteC(p.detail), cause }),
+                    .change_failed => cli.warn(ctx, "failed to change context of {f} to {f}: {s}", .{ cli.quoteaf(p.name), cli.quoteC(p.detail), cause }),
                 }
             },
         }
