@@ -68,6 +68,26 @@ pub fn parse(db: *const userdb.Db, spec: []const u8, mode: Mode) ParseError!Pars
     }
 }
 
+/// Parse the operand of chgrp: a group by name or number, or nothing. The
+/// result borrows from `spec`.
+pub fn parseGroup(db: *const userdb.Db, spec: []const u8) ParseError!Parsed {
+    var out: Parsed = .{};
+    if (spec.len != 0) try resolveGroup(db, spec, &out);
+    return out;
+}
+
+fn resolveGroup(db: *const userdb.Db, group: []const u8, out: *Parsed) ParseError!void {
+    const entry = if (group[0] == '+') null else db.groupByName(group);
+    if (entry) |gr| {
+        if (gr.gid == unchanged_id) return error.InvalidGroup;
+        out.gid = gr.gid;
+        out.group_name = group;
+    } else {
+        out.gid = parseNumericId(group) orelse return error.InvalidGroup;
+        out.group_name = null;
+    }
+}
+
 fn withSeparator(db: *const userdb.Db, spec: []const u8, sep: ?usize) ParseError!Parsed {
     const u: ?[]const u8 = if (sep) |s| (if (s != 0) spec[0..s] else null) else (if (spec.len != 0) spec else null);
     const g: ?[]const u8 = if (sep) |s| (if (s + 1 < spec.len) spec[s + 1 ..] else null) else null;
@@ -92,17 +112,7 @@ fn withSeparator(db: *const userdb.Db, spec: []const u8, sep: ?usize) ParseError
             out.uid = parseNumericId(user) orelse return error.InvalidUser;
         }
     }
-    if (g) |group| {
-        const entry = if (group[0] == '+') null else db.groupByName(group);
-        if (entry) |gr| {
-            if (gr.gid == unchanged_id) return error.InvalidGroup;
-            out.gid = gr.gid;
-            out.group_name = group;
-        } else {
-            out.gid = parseNumericId(group) orelse return error.InvalidGroup;
-            out.group_name = null;
-        }
-    }
+    if (g) |group| try resolveGroup(db, group, &out);
     return out;
 }
 

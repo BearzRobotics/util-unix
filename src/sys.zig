@@ -54,6 +54,9 @@ pub fn restoreSigpipe() void {
 /// "Signals that were ignored on entry to a non-interactive shell cannot be trapped or reset").
 pub fn restoreInheritedSignals(io: std.Io) void {
     if (comptime !is_linux) return restoreSigpipe();
+    // only an Io of std.Io.Threaded holds what is looked for here
+    var probe: std.Io.Threaded = .init_single_threaded;
+    if (io.vtable != probe.io().vtable) return restoreSigpipe();
     const t: *std.Io.Threaded = @ptrCast(@alignCast(io.userdata));
     if (!t.have_signal_handler) return restoreSigpipe();
     if (comptime @TypeOf(t.old_sig_io) != void) std.posix.sigaction(.IO, &t.old_sig_io, null);
@@ -209,7 +212,7 @@ pub fn open(path: []const u8, f: OpenFlags, mode: u32) Error!i32 {
     while (true) {
         const r = linux.openat(linux.AT.FDCWD, p, o, @intCast(mode));
         // a caught signal is reported (E_INTR) so the shell can run its trap and retry
-        if (linux.errno(r) == .INTR and !any_pending) continue;
+        if (linux.errno(r) == .INTR and !any_pending.load(.seq_cst)) continue;
         return @intCast(try check(r));
     }
 }
@@ -436,7 +439,7 @@ pub fn lockExclusive(fd: i32) Error!void {
     if (comptime !is_linux) return nosys();
     while (true) {
         const r = linux.flock(fd, 2);
-        if (linux.errno(r) == .INTR and !any_pending) continue;
+        if (linux.errno(r) == .INTR and !any_pending.load(.seq_cst)) continue;
         _ = try check(r);
         return;
     }
@@ -580,14 +583,16 @@ pub fn setrlimit(resource: u32, l: Rlimit) Error!void {
 // --- signals for the shell's traps -----------------------------------------
 
 pub const nsig = 65;
-var pending_flags: [nsig]bool = @splat(false);
-var any_pending: bool = false;
+// written by the handler while the shell reads them: atomic, so that the
+// compiler may neither keep a copy nor tear a write
+var pending_flags: [nsig]std.atomic.Value(bool) = @splat(.init(false));
+var any_pending: std.atomic.Value(bool) = .init(false);
 
 fn trapHandler(sig: linux.SIG) callconv(.c) void {
     const n: usize = @backingInt(sig);
     if (n < nsig) {
-        pending_flags[n] = true;
-        any_pending = true;
+        pending_flags[n].store(true, .seq_cst);
+        any_pending.store(true, .seq_cst);
     }
 }
 
@@ -664,24 +669,42 @@ pub fn restoreChild() void {
 
 /// True when some caught signal arrived since the flags were last cleared.
 pub fn signalsPending() bool {
-    return any_pending;
+    return any_pending.load(.seq_cst);
 }
 
 /// Fetch-and-clear the flag of `sig`.
 pub fn takePending(sig: u8) bool {
-    if (sig >= nsig or !pending_flags[sig]) return false;
-    pending_flags[sig] = false;
-    return true;
+    if (sig >= nsig) return false;
+    // one step: a signal that arrives in between is not lost
+    return pending_flags[sig].swap(false, .seq_cst);
 }
 
 pub fn clearPendingAny() void {
-    any_pending = false;
+    any_pending.store(false, .seq_cst);
 }
 
 /// Forget every caught signal: for a new process, which they were not sent to.
 pub fn clearPendingAll() void {
-    pending_flags = @splat(false);
-    any_pending = false;
+    for (&pending_flags) |*flag| flag.store(false, .seq_cst);
+    any_pending.store(false, .seq_cst);
+}
+
+/// The shell writes signal numbers, terminal requests and `ulimit` resources as
+/// the numbers of the generic Linux layout. For a target that numbers them
+/// otherwise this does not compile, rather than act on the wrong ones.
+pub fn checkShellNumbers() void {
+    if (!is_linux) return;
+    for (signal_names[1..], 1..) |name, number| {
+        if (@backingInt(@field(linux.SIG, name)) != number) @compileError("sh: this target numbers SIG" ++ name ++ " differently");
+    }
+    if (SIGCHLD != @backingInt(linux.SIG.CHLD) or SIGWINCH != @backingInt(linux.SIG.WINCH)) @compileError("sh: signal numbers differ on this target");
+    if (!stty.supported) @compileError("sh: this target's terminal structure and requests are not the generic ones");
+    for ([_]struct { []const u8, u32 }{
+        .{ "CPU", 0 },  .{ "FSIZE", 1 }, .{ "DATA", 2 },   .{ "STACK", 3 },
+        .{ "CORE", 4 }, .{ "RSS", 5 },   .{ "NOFILE", 7 }, .{ "AS", 9 },
+    }) |resource| {
+        if (@backingInt(@field(linux.rlimit_resource, resource[0])) != resource[1]) @compileError("sh: this target numbers RLIMIT_" ++ resource[0] ++ " differently");
+    }
 }
 
 pub const SIGCHLD: u8 = 17;
@@ -742,8 +765,8 @@ const TCGETS = stty.TCGETS;
 const TCSETS = stty.TCSETS;
 const TCSETSW = stty.TCSETSW;
 
-const TIOCGPGRP = 0x540F;
-const TIOCSPGRP = 0x5410;
+const TIOCGPGRP = linux.T.IOCGPGRP;
+const TIOCSPGRP = linux.T.IOCSPGRP;
 
 pub fn tcgetattr(fd: i32) Error!Termios {
     if (comptime !is_linux) return nosys();
@@ -917,7 +940,7 @@ pub const SIGWINCH: u8 = 28;
 
 /// True when `sig` was caught since its flag was last taken (does not clear it).
 pub fn peekPending(sig: u8) bool {
-    return sig < nsig and pending_flags[sig];
+    return sig < nsig and pending_flags[sig].load(.seq_cst);
 }
 
 test "readToEnd stops at its limit and reports a failed read" {

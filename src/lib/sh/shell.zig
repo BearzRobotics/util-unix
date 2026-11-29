@@ -303,6 +303,10 @@ pub const Shell = struct {
     cur_end_col: u32 = 0,
 
     pub fn init(env: Env, options: Options) Allocator.Error!*Shell {
+        comptime {
+            @setEvalBranchQuota(20_000);
+            sys.checkShellNumbers();
+        }
         const gpa = env.gpa;
         const self = try gpa.create(Shell);
         self.* = .{

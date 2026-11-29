@@ -199,22 +199,7 @@ fn execute(ctx: cli.Context, comptime mode: Mode, p: *Parsed, operands: []const 
     } else {
         const spec = rest[0];
         rest = rest[1..];
-        const parsed = (if (mode == .chgrp) blk: {
-            const joined = try std.fmt.allocPrint(ctx.gpa, ":{s}", .{spec});
-            defer ctx.gpa.free(joined);
-            // The result borrows from `joined` only via names that are copied below.
-            const r = uu.userspec.parse(&db, joined, .user_and_group);
-            if (r) |ok| {
-                var owned = ok;
-                if (owned.group_name) |g| {
-                    // `g` may point into `joined`; re-point it at `spec`.
-                    if (@intFromPtr(g.ptr) >= @intFromPtr(joined.ptr) and @intFromPtr(g.ptr) < @intFromPtr(joined.ptr) + joined.len) {
-                        owned.group_name = spec[@intFromPtr(g.ptr) - @intFromPtr(joined.ptr) - 1 ..][0..g.len];
-                    }
-                }
-                break :blk @as(uu.userspec.ParseError!uu.userspec.Parsed, owned);
-            } else |e| break :blk @as(uu.userspec.ParseError!uu.userspec.Parsed, e);
-        } else uu.userspec.parse(&db, spec, .user_and_group)) catch |e| {
+        const parsed = (if (mode == .chgrp) uu.userspec.parseGroup(&db, spec) else uu.userspec.parse(&db, spec, .user_and_group)) catch |e| {
             cli.warn(ctx, "{s}: {f}", .{ uu.userspec.errorText(e), cli.quoteaf(spec) });
             return 1;
         };
