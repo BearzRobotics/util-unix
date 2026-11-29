@@ -212,7 +212,8 @@ pub const Shell = struct {
     bg_pid: i32 = 0,
     pid: i32,
     line: u32 = 0,
-    /// Line offset of the command currently being run (for `eval`).
+    /// The traps, by signal number; 0 is EXIT. Null is no trap; an empty
+    /// string ignores the signal.
     traps: [sys.nsig]?[]u8 = @splat(null),
     /// In a subshell: the traps the parent had when it was forked, reported
     /// by `trap` with no operands (POSIX.1-2024 2.14, trap) until the

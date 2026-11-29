@@ -9,9 +9,9 @@
 //!    it also works on files we cannot open and on symbolic links themselves
 //!    (lchown), which fd-based `File.setOwner` cannot do.
 //!
-//! This module and `ownership.zig`'s use of it are the library's only
-//! `std.os.linux` dependency (decision 0003). On other systems every call fails
-//! with `error.Unsupported`.
+//! This is one of the library's exceptions to the `std.Io` rule (decision
+//! 0003; decision 0006 adds more, and 0011 covers the shell). On other systems
+//! every call fails with `error.Unsupported`.
 //!
 //! References: statx(2), fchownat(2), Linux man-pages.
 

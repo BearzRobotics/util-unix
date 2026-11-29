@@ -40,9 +40,9 @@ pub fn defaultSignal(sig: Signal) void {
 }
 
 /// Zig's runtime ignores SIGPIPE, which would turn `cmd | head` into a write
-/// error message. The conventional behaviour is to die silently, so every
-/// entry point restores the default action. A command that must see EPIPE
-/// can set it back to ignore with `ignoreSignal`; none does yet.
+/// error message; the conventional behaviour is to die silently. This sets the
+/// default action. The entry points call `restoreInheritedSignals`, which does
+/// this only where it cannot tell what the process inherited.
 pub fn restoreSigpipe() void {
     defaultSignal(.pipe);
 }

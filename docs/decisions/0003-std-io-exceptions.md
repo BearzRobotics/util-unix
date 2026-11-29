@@ -25,3 +25,10 @@ Everything else in the library (`src/lib/`) uses `std.Io`: `Io.File` and
 One smaller gap is worked around by documenting it rather than by `std.posix`:
 `File.close` returns no error, so a failed close (for example ENOSPC on NFS)
 cannot be reported.
+
+## Note, 2026-11-29
+
+The statements above about which files are the only ones to leave `std.Io`
+describe the library as it was on the date of this record. Decision 0006 added
+exceptions for `stty`, `chcon`, `runcon` and `hostname`, and decision 0011
+records those of the shell.

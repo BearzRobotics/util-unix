@@ -4,8 +4,9 @@
 //! References: POSIX.1-2024 `fc` and the shell variables HISTFILE/HISTSIZE
 //! (XCU 2.5.3). Output formats and diagnostics follow FreeBSD sh, which has
 //! `fc` where dash has none: `fc -l` prints "%5d %s"; `fc -ln` the bare
-//! command. A command is entered in the history after it ran, so `fc` never
-//! lists itself and `-1` is the previous command.
+//! command. A command is entered in the history before it runs (and saved
+//! then if the shell may be replaced), and `fc` leaves out the line it is
+//! running from, so it never lists itself and `-1` is the previous command.
 //!
 //! `history` (bash/csh) and `!` expansion are not POSIX and are not provided.
 

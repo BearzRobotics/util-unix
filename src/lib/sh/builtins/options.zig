@@ -15,12 +15,12 @@ pub fn knownOptName(name: []const u8) bool {
     return false;
 }
 
-/// Set the option named `name`; false when unknown.
 /// `set -m` / `set +m`: engage or release job control.
 fn monitorChanged(sh: *Shell, on: bool) void {
     if (on) _ = jobs.enable(sh, false) else jobs.disable(sh);
 }
 
+/// Set the option named `name`; false when unknown.
 pub fn setNamedOption(sh: *Shell, name: []const u8, on: bool) bool {
     if (sh.flags.byName(name)) |p| {
         p.* = on;

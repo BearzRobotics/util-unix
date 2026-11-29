@@ -147,7 +147,6 @@ pub const Parser = struct {
     here: std.ArrayList(PendingHere) = .empty,
     diag: *Diag,
     aliases: ?AliasLookup = null,
-    /// Last alias expanded; stops direct self-reference.
     /// Aliases being read: (name, end offset of its text in `src`); an alias
     /// is not expanded again inside its own text (POSIX 2.3.1).
     active: std.ArrayList(ActiveAlias) = .empty,
@@ -161,7 +160,8 @@ pub const Parser = struct {
     /// Substitutions made since a word of the original input was last replaced.
     alias_steps: u32 = 0,
     blank_marks: std.ArrayList(usize) = .empty,
-    /// A line number offset for sub-parsers.
+    /// How many parsers deep this one is, made to read text inside another's
+    /// (a command substitution, for one); 0 for the one reading the source.
     depth: u32 = 0,
     /// For `colOf`: where the line holding `off` of this text starts.
     line_start: struct { src: ?[*]const u8 = null, len: usize = 0, off: usize = 0, start: usize = 0 } = .{},

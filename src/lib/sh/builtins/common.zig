@@ -8,11 +8,12 @@ const Shell = shell.Shell;
 const Allocator = std.mem.Allocator;
 const shell = @import("../shell.zig");
 
-/// A special-builtin error: the non-interactive shell exits.
+/// "-c" and the like, formatted for a diagnostic; empty without memory.
 pub fn optText(a: Allocator, comptime fmt: []const u8, args: anytype) []const u8 {
     return std.fmt.allocPrint(a, fmt, args) catch "";
 }
 
+/// A special-builtin error: the non-interactive shell exits.
 pub fn die(sh: *Shell, st: u8) u8 {
     if (sh.no_die > 0 or sh.flags.interactive) return st;
     sh.status = st;

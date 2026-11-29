@@ -12,7 +12,7 @@ const exec = @import("exec.zig");
 const Shell = shell.Shell;
 const Allocator = std.mem.Allocator;
 
-/// Report a failed specification; returns false.
+/// Report a job specification that could not be resolved.
 pub fn specError(sh: *Shell, cmd: []const u8, spec: []const u8, err: jobs.SpecError) void {
     switch (err) {
         .no_current => sh.diagCmdK(.no_such_job, "current job", cmd, "No current job", .{}),
@@ -215,7 +215,7 @@ fn interrupted(sh: *Shell) u8 {
     return 128 + sig;
 }
 
-/// `kill` operand that names a job; returns false when it was not a job
+/// `kill` operand that names a job; returns null when it is not a job
 /// specification (starts without `%`).
 pub fn killJob(sh: *Shell, spec: []const u8, sig: u8) ?u8 {
     if (spec.len == 0 or spec[0] != '%') return null;

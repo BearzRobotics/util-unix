@@ -4,8 +4,8 @@
 //! sh ("INTERACTIVE USE", XCU 2.5.3 PS1/PS2/ENV, "Signals and Error Handling").
 //!
 //! The loop reads one complete command at a time (continuing with PS2 while
-//! the text is incomplete), runs it, enters it in the history, and before each
-//! prompt reports finished jobs. On a terminal the line is edited by
+//! the text is incomplete), enters it in the history, runs it, saves the
+//! history, and before each prompt reports finished jobs. On a terminal the line is edited by
 //! `readline.zig` (emacs mode by default, `set -o vi` for vi mode); otherwise
 //! it is read byte by byte so that commands which read standard input see the
 //! rest of it. Prompts go to standard error.
