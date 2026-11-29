@@ -622,6 +622,26 @@ for how in exec 'exec ./ns'; do
 rc=0"
 done
 
+# -c with -s (dash; FreeBSD sh too with -s first): the text runs, then standard
+# input, in one shell
+must "-c with -s runs the text, then standard input" 'me=$(readlink /proc/$$/exe); echo "echo S \$0 \$# \$x \$?" | "$me" -c -s "echo C \$0 \$#; x=1; false" zero a b' "C zero 2
+S zero 2 1 1
+rc=0"
+must "-s before -c is the same" 'me=$(readlink /proc/$$/exe); echo "echo S" | "$me" -s -c "echo C"' "C
+S
+rc=0"
+must "exit in the -c text leaves standard input unread" 'me=$(readlink /proc/$$/exe); printf "echo S\n" | { "$me" -c -s "echo C; exit 3"; echo $?; cat; }' "C
+3
+echo S
+rc=0"
+must "an error that ends the shell does too" 'me=$(readlink /proc/$$/exe); echo "echo S" | "$me" -c -s ": \${u?bad}" 2>/dev/null; echo $?' "2
+rc=0"
+must "return ends the -c text only" 'me=$(readlink /proc/$$/exe); echo "echo S" | "$me" -c -s "echo C; return 2; echo no"' "C
+S
+rc=0"
+must "with nothing to read, the status comes from the -c text" 'me=$(readlink /proc/$$/exe); "$me" -c -s "(exit 7)" </dev/null; echo $?' "7
+rc=0"
+
 must "a wildcard that cannot be read does not run the command" 'mkdir -p g/a g/b; : > g/a/x; : > g/b/x; (ulimit -n 3; set -- g/*/x; echo "ran with $#") 2>err; echo $?; grep -c "cannot read the directory" err' "2
 1
 rc=0"

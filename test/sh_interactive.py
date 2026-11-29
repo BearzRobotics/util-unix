@@ -782,6 +782,12 @@ def last_editor_cases():
         s.send("case $- in *i*) echo inter-$((1+1));; esac\n"); s.settle(.4)
         t = s.take()
     ok("sh -s on a terminal is interactive", got is not None and "inter-2" in t, repr(t))
+    # -c with -s on a terminal: the text runs and a prompt follows (dash)
+    with Session([SH, "-c", "-s", "echo FROM-C-$((1+1))"]) as s:
+        got = s.expect(r"FROM-C-2[\s\S]*\$ ?$", 5)
+        s.send("case $- in *i*) echo inter-$((1+1));; esac\n"); s.settle(.4)
+        t = s.take()
+    ok("sh -c -s on a terminal runs the text, then prompts", got is not None and "inter-2" in t, repr(t))
     # SHI-35: M-y goes round the whole kill ring
     kills = "".join("echo %s" % w + C("U") for w in ("AAA", "BBB", "CCC"))
     has("M-y again goes further back", ["raw:" + kills + "echo " + C("Y") + M("y") + M("y") + "\n"], ["echo AAA"])

@@ -34,7 +34,7 @@ Bold type is literal text. Italic or uppercase names are values you supply. A di
 : Do not let **>** overwrite an existing regular file (noclobber); **>|** overrides.
 
 -c
-: Read commands from the first operand, which is a string. The next operand, if any, becomes **$0** and the rest the positional parameters.
+: Read commands from the first operand, which is a string. The next operand, if any, becomes **$0** and the rest the positional parameters. With **-s** as well, in either order, the string runs first and standard input is then read by the same shell, unless the string ended it (**exit**, or an error that ends a shell); on a terminal that shell is interactive. This is what dash does; FreeBSD sh does it for **-s -c** only. POSIX does not describe the two together.
 
 -e
 : Exit when a command fails, except in the places POSIX lists (conditions of **if**, **while** and **until**, every part but the last of an **&&** or **||** list, and a pipeline negated with **!**).
@@ -61,7 +61,7 @@ Bold type is literal text. Italic or uppercase names are values you supply. A di
 : Turn an option on or off by name: allexport, errexit, ignoreeof, monitor, noclobber, noexec, noglob, nolog, notify, nounset, pipefail, verbose, vi, xtrace, emacs. With no name, **-o** prints the settings and **+o** prints commands that restore them.
 
 -s
-: Read commands from standard input. The operands are the positional parameters.
+: Read commands from standard input. The operands are the positional parameters. With **-c**, see there.
 
 -u
 : Treat expansion of an unset parameter (other than **@** and **\***) as an error (nounset).

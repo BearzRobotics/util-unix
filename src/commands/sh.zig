@@ -251,10 +251,7 @@ fn letters(ctx: cli.Context, invocation: *Invocation, i: *usize) ?u8 {
         // keep differing real and effective ids (dash, bash)
         'p' => invocation.privileged = on,
         // `+c` is read like `-c` (dash and FreeBSD sh agree; POSIX does not define it)
-        'c' => {
-            invocation.commands = true;
-            invocation.from_stdin = false;
-        },
+        'c' => invocation.commands = true,
         's' => if (on) {
             invocation.from_stdin = true;
             invocation.explicit_stdin = true;
@@ -292,6 +289,8 @@ const Source = struct {
     name: []const u8,
     label: []const u8 = "stdin",
     params: []const [:0]const u8,
+    /// `-c` with `-s`: commands to run before standard input is read.
+    first: ?[]const u8 = null,
 };
 
 fn findSource(ctx: cli.Context, invocation: *Invocation, argv0_buf: *[512]u8) union(enum) { ok: Source, exit: u8 } {
@@ -318,13 +317,15 @@ fn findSource(ctx: cli.Context, invocation: *Invocation, argv0_buf: *[512]u8) un
             name = rest[0];
             rest = rest[1..];
         }
-        // with -s as well, it is standard input that is read, $0 and the
-        // parameters being those -c gives
-        return .{ .ok = .{ .from = if (from_stdin) .standard_input else .{ .commands = text }, .name = name, .label = "-c", .params = rest } };
+        if (!from_stdin) return .{ .ok = .{ .from = .{ .commands = text }, .name = name, .label = "-c", .params = rest } };
+        // With -s as well (in either order), the text runs and then standard
+        // input is read, as with dash, which is then interactive on a terminal.
+        interactiveOnTerminal(ctx, invocation);
+        return .{ .ok = .{ .from = .standard_input, .first = text, .name = name, .label = "-c", .params = rest } };
     }
     if (from_stdin or rest.len == 0) {
         // Interactive: -i, or standard input and error are terminals (POSIX sh, "Interactive").
-        if (!invocation.flags.interactive and !invocation.check and isTty(ctx, .stdin()) and isTty(ctx, .stderr()) and !(invocation.explicit_stdin and rest.len > 0)) invocation.flags.interactive = true;
+        if (!(invocation.explicit_stdin and rest.len > 0)) interactiveOnTerminal(ctx, invocation);
         return .{ .ok = .{ .from = .standard_input, .name = argv0(argv0_buf) orelse ctx.name, .params = rest } };
     }
     const path = rest[0];
@@ -335,6 +336,10 @@ fn findSource(ctx: cli.Context, invocation: *Invocation, argv0_buf: *[512]u8) un
     };
     defer sys.close(fd);
     return .{ .ok = .{ .from = .{ .file = readAll(ctx.gpa, fd) }, .name = path, .label = path, .params = rest[1..] } };
+}
+
+fn interactiveOnTerminal(ctx: cli.Context, invocation: *Invocation) void {
+    if (!invocation.check and isTty(ctx, .stdin()) and isTty(ctx, .stderr())) invocation.flags.interactive = true;
 }
 
 /// The diagnostics style (explicit, else rich on a terminal, else posix) and
@@ -354,6 +359,17 @@ fn diagnosticsLook(ctx: cli.Context, invocation: Invocation) struct { style: dia
     return .{ .style = style, .emphasis = emphasis };
 }
 
+/// Run the `-c` text that comes before standard input. A status when it ended
+/// the shell (`exit`, or an error that does), so nothing more is read.
+fn runFirst(ctx: cli.Context, shell: *sh.Shell, source: Source) ?u8 {
+    const text = source.first orelse return null;
+    _ = shell.runString(text) catch return outOfMemory(ctx);
+    if (shell.exiting()) return shell.finish();
+    // a `return` ends the text, not the shell
+    shell.flow = .none;
+    return null;
+}
+
 /// Run, or check, what the shell was started for; returns the exit status.
 fn runSource(ctx: cli.Context, shell: *sh.Shell, source: Source, check: bool, style: diag.Style) u8 {
     const from_stdin = source.from == .standard_input;
@@ -365,12 +381,15 @@ fn runSource(ctx: cli.Context, shell: *sh.Shell, source: Source, check: bool, st
         have_session = true;
         if (from_stdin) {
             sh.interactive.runEnvFile(shell);
+            if (runFirst(ctx, shell, source)) |status| return status;
             return sh.interactive.loop(&session);
         }
     } else if (shell.flags.monitor) {
         _ = sh.jobs.enable(shell, false);
     }
     if (from_stdin and !check) {
+        // (an interactive shell ran it above)
+        if (!shell.flags.interactive) if (runFirst(ctx, shell, source)) |status| return status;
         _ = shell.runFd(0) catch {
             cli.warn(ctx, "out of memory", .{});
             return 2;
