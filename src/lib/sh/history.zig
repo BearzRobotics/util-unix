@@ -305,19 +305,45 @@ fn clamp(h: *const History, n: u64) u64 {
 }
 
 pub fn fcCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
-    const hreal = sh.history orelse {
+    const real = sh.history orelse {
         sh.diagCmdK(.history_error, null, "fc", "history not active", .{});
         return 1;
     };
     // The command line that runs `fc` is already the newest entry: hide it.
-    var hview = hreal.*;
-    if (sh.hist_pending and hview.entries.items.len > 0) hview.entries.items.len -= 1;
-    const h = &hview;
-    var list = false;
-    var no_num = false;
-    var rev = false;
-    var subst = false;
-    var editor: ?[]const u8 = null;
+    var view = real.*;
+    if (sh.hist_pending and view.entries.items.len > 0) view.entries.items.len -= 1;
+    const h = &view;
+    const options = switch (fcOptions(sh, args)) {
+        .ok => |o| o,
+        .failed => |status| return status,
+    };
+    const operands = args[options.first_operand..];
+    if (h.entries.items.len == 0) {
+        if (options.list) return 0;
+        sh.diagCmdK(.history_error, null, "fc", "history is empty", .{});
+        return 1;
+    }
+    if (options.substitute) return rerun(sh, a, h, operands);
+    const range = switch (selectRange(sh, h, operands, options)) {
+        .ok => |r| r,
+        .failed => |status| return status,
+    };
+    if (options.list) return listRange(sh, a, h, range, options.numbers) catch |oe| sh.oom(oe);
+    return editRange(sh, a, h, range, options.editor) catch |oe| sh.oom(oe);
+}
+
+const FcOptions = struct {
+    list: bool = false,
+    numbers: bool = true,
+    reverse: bool = false,
+    /// `-s`, or `-e -`: run again without an editor.
+    substitute: bool = false,
+    editor: ?[]const u8 = null,
+    first_operand: usize = 1,
+};
+
+fn fcOptions(sh: *Shell, args: []const []const u8) union(enum) { ok: FcOptions, failed: u8 } {
+    var options: FcOptions = .{};
     var i: usize = 1;
     while (i < args.len) : (i += 1) {
         const arg = args[i];
@@ -331,124 +357,134 @@ pub fn fcCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
         var j: usize = 1;
         while (j < arg.len) : (j += 1) {
             switch (arg[j]) {
-                'l' => list = true,
-                'n' => no_num = true,
-                'r' => rev = true,
-                's' => subst = true,
+                'l' => options.list = true,
+                'n' => options.numbers = false,
+                'r' => options.reverse = true,
+                's' => options.substitute = true,
                 'e' => {
                     if (j + 1 < arg.len) {
-                        editor = arg[j + 1 ..];
+                        options.editor = arg[j + 1 ..];
                     } else {
                         i += 1;
                         if (i >= args.len) {
                             sh.diagCmdK(.usage, null, "fc", "option requires an argument -- e", .{});
-                            return 2;
+                            return .{ .failed = 2 };
                         }
-                        editor = args[i];
+                        options.editor = args[i];
                     }
                     j = arg.len;
                 },
                 else => {
                     sh.diagCmdK(.illegal_option, &[_]u8{ '-', arg[j] }, "fc", "Illegal option -{c}", .{arg[j]});
-                    return 2;
+                    return .{ .failed = 2 };
                 },
             }
         }
     }
-    if (editor) |e| if (std.mem.eql(u8, e, "-")) {
-        subst = true;
-        editor = null;
+    if (options.editor) |e| if (std.mem.eql(u8, e, "-")) {
+        options.substitute = true;
+        options.editor = null;
     };
-    const ops = args[i..];
-    if (h.entries.items.len == 0) {
-        if (list) return 0;
-        sh.diagCmdK(.history_error, null, "fc", "history is empty", .{});
-        return 1;
+    options.first_operand = i;
+    return .{ .ok = options };
+}
+
+/// The entry an operand names, within the history; null when none does, which
+/// has then been said.
+fn entryNamed(sh: *Shell, h: *const History, operand: []const u8) ?u64 {
+    switch (resolveOperand(h, operand)) {
+        .num => |n| return clamp(h, n),
+        else => {
+            sh.diagCmdK(.history_error, null, "fc", "history pattern not found: {s}", .{operand});
+            return null;
+        },
+    }
+}
+
+/// `fc -s [old=new] [first]`: run one command again.
+fn rerun(sh: *Shell, a: Allocator, h: *const History, operands: []const []const u8) u8 {
+    var old: ?[]const u8 = null;
+    var new: []const u8 = "";
+    var k: usize = 0;
+    if (k < operands.len) if (std.mem.indexOfScalar(u8, operands[k], '=')) |eq| {
+        old = operands[k][0..eq];
+        new = operands[k][eq + 1 ..];
+        k += 1;
+    };
+    var number: u64 = h.nextNumber() - 1;
+    if (k < operands.len) number = entryNamed(sh, h, operands[k]) orelse return 1;
+    var text: []const u8 = h.get(number) orelse return 1;
+    if (old) |o| if (o.len > 0) {
+        if (std.mem.indexOf(u8, text, o)) |at| {
+            text = std.mem.concat(a, u8, &.{ text[0..at], new, text[at + o.len ..] }) catch |oe| return sh.oom(oe);
+        }
+    };
+    return runText(sh, a, text, true);
+}
+
+/// The entries to list or edit: from `first` to `last`, in that order unless
+/// reversed. `first` is the smaller number.
+const Range = struct {
+    first: u64,
+    last: u64,
+    reverse: bool,
+
+    fn length(self: Range) u64 {
+        return self.last - self.first + 1;
     }
 
-    if (subst) {
-        var old: ?[]const u8 = null;
-        var new: []const u8 = "";
-        var k: usize = 0;
-        if (k < ops.len) if (std.mem.indexOfScalar(u8, ops[k], '=')) |eq| {
-            old = ops[k][0..eq];
-            new = ops[k][eq + 1 ..];
-            k += 1;
-        };
-        var num: u64 = h.nextNumber() - 1;
-        if (k < ops.len) switch (resolveOperand(h, ops[k])) {
-            .num => |n| num = clamp(h, n),
-            else => {
-                sh.diagCmdK(.history_error, null, "fc", "history pattern not found: {s}", .{ops[k]});
-                return 1;
-            },
-        };
-        var text: []const u8 = h.get(num) orelse return 1;
-        if (old) |o| if (o.len > 0) {
-            if (std.mem.indexOf(u8, text, o)) |at| {
-                text = std.mem.concat(a, u8, &.{ text[0..at], new, text[at + o.len ..] }) catch |oe| return sh.oom(oe);
-            }
-        };
-        return runText(sh, a, text, true);
+    /// The number of the entry at place `k` of `length()`.
+    fn number(self: Range, k: u64) u64 {
+        return if (self.reverse) self.last - k else self.first + k;
     }
+};
 
-    // Selection for -l and editing.
-    const last_num = h.nextNumber() - 1;
-    var first_n: u64 = if (list) (if (last_num >= h.first + 15) last_num - 15 else h.first) else last_num;
-    var last_n: u64 = last_num;
-    if (ops.len > 2) {
+fn selectRange(sh: *Shell, h: *const History, operands: []const []const u8, options: FcOptions) union(enum) { ok: Range, failed: u8 } {
+    const newest = h.nextNumber() - 1;
+    // `-l` shows the last sixteen; the editor gets the last one
+    var first: u64 = if (options.list) (if (newest >= h.first + 15) newest - 15 else h.first) else newest;
+    var last: u64 = newest;
+    if (operands.len > 2) {
         sh.diagCmdK(.usage, null, "fc", "too many arguments", .{});
-        return 2;
+        return .{ .failed = 2 };
     }
-    if (ops.len >= 1) switch (resolveOperand(h, ops[0])) {
-        .num => |n| {
-            first_n = clamp(h, n);
-            if (ops.len < 2) last_n = if (list) last_num else first_n;
-        },
-        else => {
-            sh.diagCmdK(.history_error, null, "fc", "history pattern not found: {s}", .{ops[0]});
-            return 1;
-        },
-    };
-    if (ops.len == 2) switch (resolveOperand(h, ops[1])) {
-        .num => |n| last_n = clamp(h, n),
-        else => {
-            sh.diagCmdK(.history_error, null, "fc", "history pattern not found: {s}", .{ops[1]});
-            return 1;
-        },
-    };
-    var reverse = rev;
-    if (first_n > last_n) {
-        std.mem.swap(u64, &first_n, &last_n);
+    if (operands.len >= 1) {
+        first = entryNamed(sh, h, operands[0]) orelse return .{ .failed = 1 };
+        if (operands.len < 2) last = if (options.list) newest else first;
+    }
+    if (operands.len == 2) last = entryNamed(sh, h, operands[1]) orelse return .{ .failed = 1 };
+    var reverse = options.reverse;
+    if (first > last) {
+        std.mem.swap(u64, &first, &last);
         reverse = !reverse;
     }
+    return .{ .ok = .{ .first = first, .last = last, .reverse = reverse } };
+}
 
-    if (list) {
-        var out: std.ArrayList(u8) = .empty;
-        var n = first_n;
-        while (n <= last_n) : (n += 1) {
-            const num = if (reverse) last_n - (n - first_n) else n;
-            const t = h.get(num) orelse continue;
-            if (no_num) {} else out.print(a, "{d: >5} ", .{num}) catch |oe| return sh.oom(oe);
-            out.appendSlice(a, t) catch |oe| return sh.oom(oe);
-            out.append(a, '\n') catch |oe| return sh.oom(oe);
-        }
-        _ = sh.out(out.items);
-        return 0;
+fn listRange(sh: *Shell, a: Allocator, h: *const History, range: Range, numbers: bool) Allocator.Error!u8 {
+    var out: std.ArrayList(u8) = .empty;
+    for (0..range.length()) |k| {
+        const number = range.number(k);
+        const text = h.get(number) orelse continue;
+        if (numbers) try out.print(a, "{d: >5} ", .{number});
+        try out.appendSlice(a, text);
+        try out.append(a, '\n');
     }
+    _ = sh.out(out.items);
+    return 0;
+}
 
-    // Edit: write the commands to a temporary file, run the editor, then run
-    // what is in the file.
+/// Write the commands to a temporary file, run the editor, then run what is in
+/// the file.
+fn editRange(sh: *Shell, a: Allocator, h: *const History, range: Range, chosen: ?[]const u8) Allocator.Error!u8 {
     var body: std.ArrayList(u8) = .empty;
-    var n = first_n;
-    while (n <= last_n) : (n += 1) {
-        const num = if (reverse) last_n - (n - first_n) else n;
-        const t = h.get(num) orelse continue;
-        body.appendSlice(a, t) catch |oe| return sh.oom(oe);
-        body.append(a, '\n') catch |oe| return sh.oom(oe);
+    for (0..range.length()) |k| {
+        const text = h.get(range.number(k)) orelse continue;
+        try body.appendSlice(a, text);
+        try body.append(a, '\n');
     }
-    const ed = editor orelse sh.getVar("FCEDIT") orelse "ed";
-    switch (editText(sh, a, "fc", ed, body.items) catch |oe| return sh.oom(oe)) {
+    const editor = chosen orelse sh.getVar("FCEDIT") orelse "ed";
+    switch (try editText(sh, a, "fc", editor, body.items)) {
         .text => |edited| return runText(sh, a, edited, false),
         .failed => |status| return status,
         .system => |err| {
