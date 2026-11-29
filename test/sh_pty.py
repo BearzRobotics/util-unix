@@ -93,11 +93,13 @@ class Session:
             e["PATH"] = self.inner + ":" + e.get("PATH", "/usr/bin:/bin")
         pid, fd = pty.fork()
         if pid == 0:
+            # before the program runs: set by the parent, it could come after
+            # the shell had looked, which then took the width to be 80
+            fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
             if cwd:
                 os.chdir(cwd)
             os.execvpe(argv[0], argv, e)
         self.pid, self.fd = pid, fd
-        fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
         self.buf = ""
         self.raw = ""
         self.closed = False
