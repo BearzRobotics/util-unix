@@ -120,11 +120,7 @@ fn printfRanged(sh: *Shell, s: []const u8, st: *u8, unsigned: bool) ?i64 {
     return out;
 }
 
-fn printfNumber(sh: *Shell, s: []const u8, st: *u8) i64 {
-    return printfNumberK(sh, s, st, false);
-}
-
-fn printfNumberK(sh: *Shell, s: []const u8, st: *u8, unsigned: bool) i64 {
+fn printfNumber(sh: *Shell, s: []const u8, st: *u8, unsigned: bool) i64 {
     if (s.len == 0) return 0;
     if (s[0] == '\'' or s[0] == '"') return if (s.len > 1) s[1] else 0;
     if (printfRanged(sh, s, st, unsigned)) |v| return v;
@@ -344,7 +340,7 @@ const Run = struct {
     }
 
     fn starValue(self: *Run) i64 {
-        const v = if (self.next()) |text| printfNumber(self.sh, text, &self.status) else 0;
+        const v = if (self.next()) |text| printfNumber(self.sh, text, &self.status, false) else 0;
         self.used += 1;
         return v;
     }
@@ -361,7 +357,7 @@ const Run = struct {
 
     /// `%d` and `%i`. The width is used up here, zeros included.
     fn signed(self: *Run, body: *std.ArrayList(u8), arg: ?[]const u8, spec: *Spec) Allocator.Error!void {
-        const v = if (arg) |text| printfNumber(self.sh, text, &self.status) else 0;
+        const v = if (arg) |text| printfNumber(self.sh, text, &self.status, false) else 0;
         var digits: std.ArrayList(u8) = .empty;
         const mag: u64 = if (v < 0) @as(u64, @bitCast(-%v)) else @intCast(v);
         try digits.print(self.a, "{d}", .{mag});
@@ -373,7 +369,7 @@ const Run = struct {
 
     /// `%u`, `%o`, `%x` and `%X`.
     fn unsigned(self: *Run, body: *std.ArrayList(u8), arg: ?[]const u8, spec: *Spec, conv: u8) Allocator.Error!void {
-        const v: u64 = @bitCast(if (arg) |text| printfNumberK(self.sh, text, &self.status, true) else 0);
+        const v: u64 = @bitCast(if (arg) |text| printfNumber(self.sh, text, &self.status, true) else 0);
         var digits: std.ArrayList(u8) = .empty;
         switch (conv) {
             'u' => try digits.print(self.a, "{d}", .{v}),

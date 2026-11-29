@@ -754,10 +754,8 @@ pub const Editor = struct {
     fn appendedAtEnd(self: *Editor, bytes: []const u8, cp: u21) bool {
         if (self.cur != self.buf.items.len or self.searching or self.vi_search_mode) return false;
         if (controlPicture(cp) != null) return false;
-        const end = self.layout(self.displayPrompt(), self.buf.items.len);
-        // `bytes` is already appended; the old end is the position before it.
-        _ = end;
         const w: usize = cpWidth(cp);
+        // `bytes` is already appended; the old end is the position before it
         const before = self.layout(self.displayPrompt(), self.buf.items.len - bytes.len);
         if (before.col + w >= self.cols) return false;
         self.term.write(self.term.ctx, bytes);
