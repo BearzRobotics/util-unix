@@ -27,105 +27,19 @@ const long_options = [_]cli.Long(Option){
 };
 
 pub fn main(ctx: cli.Context) u8 {
-    var style: Style = .changed;
-    var seen_all = false;
-    var seen_save = false;
-    var device: ?[]const u8 = null;
     var settings = std.ArrayList([]const u8).empty;
     defer settings.deinit(ctx.gpa);
+    const args = switch (readArguments(ctx, &settings)) {
+        .ok => |parsed| parsed,
+        .exit => |status| return status,
+    };
+    dropDrain(&settings);
 
-    var i: usize = 0;
-    var past_options = false;
-    while (i < ctx.args.len) : (i += 1) {
-        const a: []const u8 = ctx.args[i];
-        if (past_options or a.len < 2 or a[0] != '-') {
-            settings.append(ctx.gpa, a) catch return cli.oom(ctx, 1);
-            continue;
-        }
-        if (std.mem.eql(u8, a, "--")) {
-            past_options = true;
-            continue;
-        }
-        if (a[1] == '-') {
-            const option = switch (cli.longOption(Option, &long_options, ctx.args, &i)) {
-                .option => |o| o,
-                // an option that takes no value was given one
-                .unwanted_value => {
-                    _ = invalidArgument(ctx, a);
-                    return 1;
-                },
-                // no option of ours, or --file with nothing after it: a setting
-                .unknown, .ambiguous, .missing_value => {
-                    settings.append(ctx.gpa, a) catch return cli.oom(ctx, 1);
-                    continue;
-                },
-            };
-            switch (option.tag) {
-                .all => seen_all = true,
-                .save => seen_save = true,
-                .file => {
-                    if (device != null) return oneDevice(ctx);
-                    device = option.value;
-                },
-                .help => return if (cli.writeStdout(ctx, help_text)) 0 else 1,
-                .version => return if (cli.printVersion(ctx)) 0 else 1,
-            }
-            continue;
-        }
-        // A cluster of -a, -g and -F[DEVICE] is options; anything else (-echo,
-        // -icanon) is a negated setting.
-        var valid = true;
-        for (a[1..], 1..) |c, pos| {
-            if (c == 'F') break;
-            if (c != 'a' and c != 'g') valid = false;
-            _ = pos;
-        }
-        if (valid) {
-            if (std.mem.indexOfScalar(u8, a, 'F')) |f| {
-                if (f + 1 >= a.len and i + 1 >= ctx.args.len) valid = false;
-            }
-        }
-        if (!valid) {
-            settings.append(ctx.gpa, a) catch return cli.oom(ctx, 1);
-            continue;
-        }
-        var j: usize = 1;
-        while (j < a.len) : (j += 1) {
-            switch (a[j]) {
-                'a' => seen_all = true,
-                'g' => seen_save = true,
-                else => { // 'F': the rest of the argument, or the next one
-                    if (device != null) return oneDevice(ctx);
-                    if (j + 1 < a.len) {
-                        device = a[j + 1 ..];
-                    } else {
-                        i += 1;
-                        device = ctx.args[i];
-                    }
-                    j = a.len;
-                },
-            }
-        }
-    }
-
-    // "drain" and "-drain" are accepted and change nothing; they do not count
-    // as settings.
-    {
-        var kept: usize = 0;
-        for (settings.items) |item| {
-            if (std.mem.eql(u8, item, "drain") or std.mem.eql(u8, item, "-drain")) continue;
-            settings.items[kept] = item;
-            kept += 1;
-        }
-        settings.shrinkRetainingCapacity(kept);
-    }
-
-    if (seen_all and seen_save) {
+    if (args.all and args.save) {
         cli.warn(ctx, "the options for verbose and stty-readable output styles are\nmutually exclusive", .{});
         return 1;
     }
-    if (seen_all) style = .all;
-    if (seen_save) style = .save;
+    const style: Style = if (args.save) .save else if (args.all) .all else .changed;
     if (style != .changed and settings.items.len > 0) {
         cli.warn(ctx, "when specifying an output style, modes may not be set", .{});
         return 1;
@@ -138,10 +52,10 @@ pub fn main(ctx: cli.Context) u8 {
     defer ops.deinit(ctx.gpa);
     if (!parseSettings(ctx, settings.items, &ops)) return 1;
 
-    const name: []const u8 = device orelse "standard input";
+    const name: []const u8 = args.device orelse "standard input";
     var file: ?Io.File = null;
     defer if (file) |f| f.close(ctx.io);
-    if (device) |path| {
+    if (args.device) |path| {
         file = Io.Dir.cwd().openFile(ctx.io, path, .{}) catch |e| {
             cli.warn(ctx, "{f}: {s}", .{ cli.quotef(path), cli.errText(e) });
             return 1;
@@ -174,10 +88,125 @@ pub fn main(ctx: cli.Context) u8 {
         return finish(ctx, &ow);
     }
 
+    const need_set = switch (applySettings(ctx, ops.items, name, fd, &term, &ow)) {
+        .need_set => |needed| needed,
+        .failed => |status| return status,
+    };
+    if (need_set) {
+        st.setTermios(fd, &term, .drain) catch |e| return deviceError(ctx, name, e);
+        const got = st.getTermios(fd) catch |e| return deviceError(ctx, name, e);
+        if (!st.sameSettings(term, got)) {
+            cli.warn(ctx, "{f}: unable to perform all requested operations", .{cli.quotef(name)});
+            return 1;
+        }
+    }
+    return finish(ctx, &ow);
+}
+
+/// What the options on the command line asked for.
+const Arguments = struct {
+    all: bool = false,
+    save: bool = false,
+    device: ?[]const u8 = null,
+};
+
+/// Take the options and collect everything else in `settings`: a word that
+/// begins with "-" and is no option of ours is a negated setting.
+fn readArguments(ctx: cli.Context, settings: *std.ArrayList([]const u8)) union(enum) { ok: Arguments, exit: u8 } {
+    var args: Arguments = .{};
+    var i: usize = 0;
+    var past_options = false;
+    while (i < ctx.args.len) : (i += 1) {
+        const a: []const u8 = ctx.args[i];
+        if (past_options or a.len < 2 or a[0] != '-') {
+            settings.append(ctx.gpa, a) catch return .{ .exit = cli.oom(ctx, 1) };
+            continue;
+        }
+        if (std.mem.eql(u8, a, "--")) {
+            past_options = true;
+            continue;
+        }
+        if (a[1] == '-') {
+            const option = switch (cli.longOption(Option, &long_options, ctx.args, &i)) {
+                .option => |o| o,
+                // an option that takes no value was given one
+                .unwanted_value => {
+                    _ = invalidArgument(ctx, a);
+                    return .{ .exit = 1 };
+                },
+                // no option of ours, or --file with nothing after it: a setting
+                .unknown, .ambiguous, .missing_value => {
+                    settings.append(ctx.gpa, a) catch return .{ .exit = cli.oom(ctx, 1) };
+                    continue;
+                },
+            };
+            switch (option.tag) {
+                .all => args.all = true,
+                .save => args.save = true,
+                .file => {
+                    if (args.device != null) return .{ .exit = oneDevice(ctx) };
+                    args.device = option.value;
+                },
+                .help => return .{ .exit = if (cli.writeStdout(ctx, help_text)) 0 else 1 },
+                .version => return .{ .exit = if (cli.printVersion(ctx)) 0 else 1 },
+            }
+            continue;
+        }
+        if (!isOptionCluster(a, i + 1 < ctx.args.len)) {
+            settings.append(ctx.gpa, a) catch return .{ .exit = cli.oom(ctx, 1) };
+            continue;
+        }
+        var j: usize = 1;
+        while (j < a.len) : (j += 1) {
+            switch (a[j]) {
+                'a' => args.all = true,
+                'g' => args.save = true,
+                else => { // 'F': the rest of the argument, or the next one
+                    if (args.device != null) return .{ .exit = oneDevice(ctx) };
+                    if (j + 1 < a.len) {
+                        args.device = a[j + 1 ..];
+                    } else {
+                        i += 1;
+                        args.device = ctx.args[i];
+                    }
+                    j = a.len;
+                },
+            }
+        }
+    }
+    return .{ .ok = args };
+}
+
+/// A cluster of -a, -g and -F[DEVICE] is options; anything else (-echo,
+/// -icanon) is a negated setting. So is one whose -F has no device to take.
+fn isOptionCluster(word: []const u8, more_follows: bool) bool {
+    for (word[1..], 1..) |c, at| {
+        if (c == 'F') return at + 1 < word.len or more_follows;
+        if (c != 'a' and c != 'g') return false;
+    }
+    return true;
+}
+
+/// "drain" and "-drain" are accepted and change nothing; they do not count as
+/// settings.
+fn dropDrain(settings: *std.ArrayList([]const u8)) void {
+    var kept: usize = 0;
+    for (settings.items) |item| {
+        if (std.mem.eql(u8, item, "drain") or std.mem.eql(u8, item, "-drain")) continue;
+        settings.items[kept] = item;
+        kept += 1;
+    }
+    settings.shrinkRetainingCapacity(kept);
+}
+
+/// Carry out the settings in order. Sizes are set and things printed at once;
+/// the rest changes `term`, and `need_set` says that it has to be written.
+fn applySettings(ctx: cli.Context, ops: []const Op, name: []const u8, fd: i32, term: *st.Termios, ow: *Io.File.Writer) union(enum) { need_set: bool, failed: u8 } {
+    const out = &ow.interface;
     var need_set = false;
-    for (ops.items) |op| switch (op) {
+    for (ops) |op| switch (op) {
         .mode => |m| {
-            st.applyMode(&term, m.mode.*, m.reversed);
+            st.applyMode(term, m.mode.*, m.reversed);
             need_set = true;
         },
         .char => |c| {
@@ -185,15 +214,15 @@ pub fn main(ctx: cli.Context) u8 {
             need_set = true;
         },
         .ispeed => |code| {
-            st.setInputSpeed(&term, code);
+            st.setInputSpeed(term, code);
             need_set = true;
         },
         .ospeed => |code| {
-            st.setOutputSpeed(&term, code);
+            st.setOutputSpeed(term, code);
             need_set = true;
         },
         .baud => |code| {
-            st.setSpeed(&term, code);
+            st.setSpeed(term, code);
             need_set = true;
         },
         .line => |n| {
@@ -210,34 +239,25 @@ pub fn main(ctx: cli.Context) u8 {
         },
         .noop => {},
         // at once, so that a later "size" shows it
-        .rows => |n| if (setSize(ctx, name, fd, n, null)) |status| return status,
-        .cols => |n| if (setSize(ctx, name, fd, null, n)) |status| return status,
+        .rows => |n| if (setSize(ctx, name, fd, n, null)) |status| return .{ .failed = status },
+        .cols => |n| if (setSize(ctx, name, fd, null, n)) |status| return .{ .failed = status },
         .restore => |text| {
-            term = st.parseSave(term, text).?;
+            term.* = st.parseSave(term.*, text).?;
             need_set = true;
         },
         .size => {
-            const ws = st.getWinSize(fd) catch |e| return deviceError(ctx, name, e);
-            out.print("{d} {d}\n", .{ ws.rows, ws.cols }) catch return cli.outputFailed(ctx, &ow, 1);
+            const ws = st.getWinSize(fd) catch |e| return .{ .failed = deviceError(ctx, name, e) };
+            out.print("{d} {d}\n", .{ ws.rows, ws.cols }) catch return .{ .failed = cli.outputFailed(ctx, ow, 1) };
         },
         .speed => {
-            const i_speed = st.inputSpeed(term);
-            const o_speed = st.outputSpeed(term);
+            const i_speed = st.inputSpeed(term.*);
+            const o_speed = st.outputSpeed(term.*);
             if (i_speed == o_speed) {
-                out.print("{d}\n", .{o_speed}) catch return cli.outputFailed(ctx, &ow, 1);
-            } else out.print("{d} {d}\n", .{ i_speed, o_speed }) catch return cli.outputFailed(ctx, &ow, 1);
+                out.print("{d}\n", .{o_speed}) catch return .{ .failed = cli.outputFailed(ctx, ow, 1) };
+            } else out.print("{d} {d}\n", .{ i_speed, o_speed }) catch return .{ .failed = cli.outputFailed(ctx, ow, 1) };
         },
     };
-
-    if (need_set) {
-        st.setTermios(fd, &term, .drain) catch |e| return deviceError(ctx, name, e);
-        const got = st.getTermios(fd) catch |e| return deviceError(ctx, name, e);
-        if (!st.sameSettings(term, got)) {
-            cli.warn(ctx, "{f}: unable to perform all requested operations", .{cli.quotef(name)});
-            return 1;
-        }
-    }
-    return finish(ctx, &ow);
+    return .{ .need_set = need_set };
 }
 
 /// One validated setting.
