@@ -1,5 +1,144 @@
 # Changelog
 
+## 0.5.0
+
+A hardening release: an audit of 0.4.0 reported 250 problems, most of them in `sh` and in the
+recursive permission tools. They are fixed, except for the parts listed under Known limitations.
+
+**Highlights**
+- Several ways for another user to turn a recursive `chmod` or `chcon` run as root against files
+  outside the tree are closed, and so are ways to get past `--preserve-root`.
+- Many crashes, hangs and cases of memory misuse in `sh` and its line editor are fixed.
+- `sh` no longer carries on after running out of memory or after failing to read part of a script.
+- Read **Changed behaviour** before upgrading. Programs that use the Zig library need changes.
+
+### Changed behaviour
+
+`sh`:
+- When the real and effective user or group ids differ it runs with the real ones unless `-p` is
+  given, and does not use `ENV`, `~/.profile` or `HISTFILE`.
+- A file that is read whole (a script file, a file read by `.`, a startup file, what the editor
+  of `fc` leaves) may be at most 256 MiB. Standard input has no limit: `sh < file`.
+- `-c` with `-s` runs the string and then reads standard input, as dash does.
+- `ulimit` without a resource option counts 512-byte blocks.
+- `test` takes `-a` and `-o` between any two strings.
+- `fg` and `bg` fail for a job that is not under job control.
+- A command found in `PATH` that may not be executed gives status 126 and "Permission denied".
+- A redirection whose old descriptor cannot be saved fails.
+- `cd` and `pwd` refuse an unknown option; `cd -x` no longer enters a directory called `-x`.
+- `exit`, or a failure under `set -e`, in a login startup file ends the shell.
+- A wildcard in a directory that cannot be read for another reason than access or absence is an
+  error, instead of running the command with part of the matches.
+- A signal that was ignored when an interactive shell started stays ignored in what it replaces
+  itself with, also after a `trap` on it.
+- The history is saved after each command; a saved history file is readable by its owner only.
+- `sh -s` without operands is interactive on a terminal.
+- In `PS1` only a `!` written in the prompt is replaced by the history number.
+- JSON diagnostics write a carriage return, DEL and bytes that are not UTF-8 with other escapes
+  (the decoded text is the same).
+- `~user` skips malformed lines of `/etc/passwd`, as `id` does.
+
+Other commands:
+- Numbers with `_` in them are refused.
+- `chmod`, `chown`, `chgrp`, `chcon`, `id`, `groups`, `who` and `pinky` honour `POSIXLY_CORRECT`.
+- `chmod`, `chown`, `chgrp` and `chcon` fail when their `-v` or `-c` report cannot be written.
+- `chcon -R` needs `/proc` and refuses without it. `chcon -R -h` with `-H` or `-L` is refused, and
+  messages about files inside a tree name them as GNU does.
+- `groups` and `stty` refuse `--help` and `--version` with a value, as GNU does.
+- Started through a link named `domainname`, `dnsdomainname`, `nisdomainname` or `ypdomainname`,
+  `hostname` shows the domain and sets nothing. It checks host names before setting them.
+- `who` and `pinky` show control characters as `?` on a terminal.
+- `pinky -l` shows `.plan` and `.project` only if they are regular files the account owns or that
+  everyone may read.
+- `chown` refuses a user or group name whose id is the one that means "leave unchanged".
+
+### Fixed
+
+Safety of the permission tools:
+- `chmod -R` follows no link swapped in during the walk, and `chcon -R` stays in the tree when a
+  directory is swapped.
+- `--preserve-root` works without `/proc`, recognises a bind mount of `/`, and applies to `/`
+  found inside a tree.
+- Recursive `chmod`, `chown`, `chgrp` and `chcon` handle trees of any depth and links that loop,
+  and can be cancelled.
+- `chown --from` can no longer be held up by a FIFO swapped in; `chmod -H`, `-L` and `-P` without
+  `-R` no longer report success and change nothing.
+
+`sh`:
+- Crashes and use of freed memory: in aliases, `jobs`, `read`, parameter expansion, command
+  lookup, prompts, `cd -`, `fc`, line editing in both modes, input that is not UTF-8, very large
+  counts, widths and process ids, and deeply nested input (now an error).
+- Hangs, loops without end and growth without bound: multi-line aliases on standard input, `fc`
+  re-running itself, vi `.` and `@`, `ignoreeof` at end of input, functions redefined many
+  times, a long script or here-document on standard input.
+- Errors are no longer taken for success or passed over: out of memory, a script that cannot be
+  read, lost exit statuses when `SIGCHLD` is ignored, an editor that fails in vi `v`.
+- Job control and signals: `^C` and `^Z` at the prompt, in loops and in builtins; taking and
+  giving back the terminal; signals sent to a child just started; traps with `set -m` and
+  `wait`; background jobs of subshells; end-of-job notices; zombies left by scripts.
+- Parsing and expansion: backslash-newline inside quotes and here-documents, aliases after many
+  uses, here-document delimiters, arithmetic, prefix assignments, redirections with closed
+  standard descriptors, temporary `PATH` lookups, scripts without `#!`.
+- Interactive use: typing ahead is kept, tab completion follows the word's quoting, control
+  characters are shown and not sent to the terminal, wide characters and emoji are measured
+  correctly, the history is not lost or cut, and three faults in `PS1` are gone.
+- `sh --check` and the diagnostics: missed and wrong findings, line numbers and carets, and the
+  documentation of the codes. Colour follows `NO_COLOR` and `TERM=dumb`.
+
+Other commands:
+- `chmod` reads symbolic and option-like modes as GNU does and keeps set-id bits it is not told
+  to change; `chmod -R --dereference` and `-R -h` work.
+- `who` and `pinky`: long host names, dates after 2038, large utmp files, AArch64, LoongArch and
+  s390x record layouts, POSIX time-zone rules, damaged time-zone files, idle times of damaged
+  records.
+- `getent`: keys that only start like numbers, `aliases`, `initgroups`.
+- `stty`: `raw` and `cooked`, `size` after `rows`, argument forms GNU takes, two `-F` options.
+- `id` and `groups`: group order and the real group; `id -Gz` with several users.
+- File names are quoted as GNU quotes them in a UTF-8 locale; long messages are no longer cut or
+  dropped; failures to write standard output are reported; running out of memory is reported.
+- The multicall binary works as `-sh`, so it can be a login shell.
+
+### Added
+
+- POSIX.1-2024 in `sh`: `;&` in `case`, `read -d`, `trap -p`, `cd -e` with `-P`; real-time signal
+  names and numbers.
+- `sh.md` says which systems are supported and what to consider for security.
+- Fuzz tests of the library parsers (`zig build fuzz`, `tools/fuzz.sh`).
+- Testing on musl (Alpine) here and in CI; tests run under a memory limit.
+- Specification 0.4 covers the shell, the use of `std.Io` and ports.
+
+### Library API
+
+Programs that import `util_unix` may need changes:
+- Errors added to return values: `proc.uname`, `proc.identity` and `localtime.Zone.load` return
+  error unions; `run` of `chmod`, `ownership` and `chcon` can return `error.Canceled`.
+- New problem kinds and events: `chmod` (`directory_changed`, `dangerous_root`,
+  `cannot_dereference`, `link_skipped`; options `preserve_root`, `report_umask`,
+  `dereference_links`), `ownership` (`directory_changed`; `ChangeStatus.not_applied` removed),
+  `chcon` (`file_changed`, `proc_unavailable`; `Problem.name`). `mode.apply` keeps directory
+  set-id bits. `getent.Options.passwd_path` is gone.
+- `sh`: `exec.runArgs` takes the lookup path; `Shell.funcs` holds `shell.Func` and
+  `exec.callFunction` takes one; `readline.ReadResult` has `abort` and `wrote`; `History.save`
+  takes an `Io`, a path and a durability flag; `diag.render` and the `diag_color` option take a
+  `diag.Emphasis`; `diag.Diagnostic` has `source_start`; `ast.CaseItem` has `falls_through`;
+  `jobs.continueJob` takes the job and returns `bool`; `jobs.addPlain` is gone. New:
+  `Options.keep_process`, `sys.signalName`.
+- `sys`: `Termios` is the `stty` module's; `access`, `chdir`, `getcwd`, `rename`, `unlink`,
+  `readlink`, `isatty` and `random32` are gone; `setErrno`, `readToEnd` and
+  `checkShellNumbers` are new.
+- Moving the line editor's modes into files of their own made some of `readline`'s internals
+  public; they are not meant to be used. More helpers are public: `cli.Long`, `cli.longOption`,
+  `utmp.shortLine`, `userspec.parseGroup`, `num.splitPrefix`.
+- `sh` no longer compiles for targets whose signal or terminal numbers are not the generic Linux
+  ones (MIPS, for one).
+
+### Known limitations
+
+- `sh` reads a script file, and what `.` reads, whole (see the 256 MiB limit above).
+- In vi mode, `;` after `t` does not get past a match next to the cursor.
+- Tab completion has its own reading of quoting, apart from the parser's.
+- Linux only; other systems are not supported.
+
 ## 0.4.0
 
 Adds `sh`, a strict POSIX shell, and structured output.

@@ -7,8 +7,9 @@ Implemented: `chmod`, `chown`, `chgrp`, `getent`, `id`, `groups`, `tty`, `uname`
 (ownership: `docs/decisions/0005-unix-only-commands-belong-here.md`) and
 `stty`, `who`, `pinky`, `chcon`, `runcon`, `hostname`
 (`docs/decisions/0006-unix-commands-beyond-util-linux-and-raw-ioctl.md`) and
-`sh`, a POSIX shell (milestone 1, the non-interactive core; decision 0009,
-`docs/manpages/sh.md`, `docs/sh-diagnostics.md`, `docs/posix-shell-differences.md`).
+`sh`, a POSIX shell for scripts and interactive use, with line editing, history and
+job control (decision 0009, `docs/manpages/sh.md`, `docs/sh-diagnostics.md`,
+`docs/posix-shell-differences.md`).
 Each command's compatibility record (`docs/compatibility/`) lists what was
 compared with the reference program and what was not; `runcon`'s transition and
 `pinky`'s short format are the unverified parts.
@@ -24,6 +25,8 @@ zig build test                 # library and wrapper unit tests
 sh test/run_all_tests.sh       # differential tests against the GNU binaries in /usr/bin
 OURS_MULTICALL=1 sh test/test_chmod.sh   # same tests through `util-unix chmod`
 sh test/vm/run.sh              # QEMU guest tests: terminal, root-only changes, many groups
+sh tools/fuzz.sh               # fuzz the library parsers, under memory and time limits (decision 0010)
+sh scripts/ci-musl.sh          # on a real musl system: only inside an Alpine container (see its header)
 sh bench/run.sh                # poop comparison with GNU (needs ../poop)
 ```
 
@@ -43,6 +46,7 @@ build from source with `zig build -Dtarget=...`.
 |---|---|---|
 | Linux x86_64 | yes (static musl) | tested on glibc (Ubuntu 26.04) and natively on musl (Alpine 3.22) |
 | Linux aarch64 | no | compile-checked in CI only; builds from source |
+| other Linux architectures | no | `sh` needs the generic Linux signal, terminal and limit numbers (not MIPS, for one) |
 | macOS x86_64, aarch64 | no | compile-checked in CI only; builds from source |
 | Windows | no | not a target (these are Unix commands) |
 
@@ -82,7 +86,9 @@ const ok = try uu.chmod.run(io, gpa, "dir", .{
 ```
 
 The library takes `std.Io`, parses no arguments, prints nothing and changes no
-process state. Failures and progress come back as return values and events.
+process state, apart from the shell: running a script changes the process, as
+decision 0009 describes (`Options.keep_process` keeps `exec` from replacing it).
+Failures and progress come back as return values and events.
 See decision 0002 and the header comment of each `src/lib/*.zig`.
 
 ## Layout
