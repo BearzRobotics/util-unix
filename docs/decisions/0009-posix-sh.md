@@ -14,17 +14,17 @@ from the dksh project.
 
 ## Layout (decision 0002 applies)
 
-`src/lib/sh/`: `lexer`, `parser` (AST), `expand` (parameter, command, arithmetic,
-tilde, field splitting, pathname/`fnmatch`, quote removal), `redirect`,
-`exec` (simple/compound commands, pipelines, lists, functions, subshells),
-`builtins` (special and regular), `env`/`vars`, `jobs`, `trap`, `readline`
-(interactive). No terminal output, no `exit`, no process-wide state in the
-parser or expander; only `exec`, `jobs`, `trap` and `readline` touch the OS and
-only through `sys.zig` (decision 0003, `docs/std-io-gaps.md`).
+The modules of `src/lib/sh/` are listed in docs/architecture.md, "The shell",
+which is kept current. (Corrected 2026-11-29: this section had named modules
+that were never made, `redirect`, `trap` and `env`/`vars`, and said that fewer
+modules reach the system than do.) The lexer, parser, expander's pure parts,
+line editor, diagnostics and lint do not touch it; what does goes through
+`sys.zig` or, where `std.Io` fits, `osio.zig` (decisions 0003 and 0011).
 `src/commands/sh.zig` parses `sh`'s own argv (`-c`, `-s`, `-i`, `-l`, `-e`,
 `-u`, `-x`, `-n`, `-f`, `-v`, `-o`, `+o`), builds the `Env`, calls `run`.
 
-API sketch: `Shell.init(env, Options)`; `shell.parse(source) !Program`;
+API sketch, as proposed then (the library's own documentation says what
+there is): `Shell.init(env, Options)`; `shell.parse(source) !Program`;
 `shell.run(program, io) !Status`; `shell.runString`; a way for a host (DKDE)
 to register extra builtins and read/write variables.
 
