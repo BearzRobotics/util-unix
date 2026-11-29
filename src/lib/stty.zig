@@ -49,11 +49,11 @@ pub const Termios = extern struct {
 
 pub const WinSize = extern struct { rows: u16 = 0, cols: u16 = 0, xpixel: u16 = 0, ypixel: u16 = 0 };
 
-const TCGETS = 0x5401;
-const TCSETS = 0x5402;
-const TCSETSW = 0x5403;
+pub const TCGETS = 0x5401;
+pub const TCSETS = 0x5402;
+pub const TCSETSW = 0x5403;
 const TCSETSF = 0x5404;
-const TIOCGWINSZ = 0x5413;
+pub const TIOCGWINSZ = 0x5413;
 const TIOCSWINSZ = 0x5414;
 
 pub const IoctlError = error{ NotATerminal, Unexpected, Unsupported, AccessDenied, InvalidArgument, NoDevice, InputOutput };

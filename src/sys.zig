@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Operating-system facilities that std.Io (Zig 0.17.1) does not provide.
+//! Operating-system facilities that std.Io (Zig 0.17.1) does not provide, or
+//! provides in a form that does not fit (docs/std-io-gaps.md).
 //!
-//! Commands and the library do their file, stream and process I/O through
-//! `std.Io` (ai/AGENTS.md §13). The only exception so far is signal
-//! dispositions, for which std.Io has no API (checked 2026-11-07 against
-//! `~/.zvm/0.17.1/lib/std/Io*`). It is isolated here, and only in the
-//! executable wrappers: the library never changes process-wide state.
-//! See docs/decisions/0003-std-io-exceptions.md.
+//! The executable wrappers use it for signal dispositions at start-up
+//! (decision 0003). The shell library, which has to act on the process it
+//! runs in, makes all its direct system calls here; decision 0011 gives the
+//! reason for each. It is public as `util_unix.sys`. The rest of the library
+//! does not use it and does not change process-wide state. Linux only.
 
 const std = @import("std");
 const num = @import("lib/num.zig");
+const stty = @import("lib/stty.zig");
 const builtin = @import("builtin");
 
 const has_posix = builtin.os.tag != .windows and builtin.os.tag != .wasi;
@@ -723,22 +724,15 @@ pub fn signalNumber(name: []const u8) ?u8 {
 
 // --- terminal and process groups (sh milestone 2; docs/std-io-gaps.md rows 25-29) ---
 
-/// Kernel `struct termios` as returned by TCGETS (not glibc's).
-pub const Termios = extern struct {
-    iflag: u32 = 0,
-    oflag: u32 = 0,
-    cflag: u32 = 0,
-    lflag: u32 = 0,
-    line: u8 = 0,
-    cc: [19]u8 = @splat(0),
-};
+/// Kernel `struct termios` as returned by TCGETS (not glibc's), and the
+/// requests that carry it: the library's definitions (stty uses them too).
+pub const Termios = stty.Termios;
+const TCGETS = stty.TCGETS;
+const TCSETS = stty.TCSETS;
+const TCSETSW = stty.TCSETSW;
 
-const TCGETS = 0x5401;
-const TCSETS = 0x5402;
-const TCSETSW = 0x5403;
 const TIOCGPGRP = 0x540F;
 const TIOCSPGRP = 0x5410;
-const TIOCGWINSZ_ = 0x5413;
 
 pub fn tcgetattr(fd: i32) Error!Termios {
     if (comptime !is_linux) return nosys();
@@ -822,11 +816,9 @@ pub fn termiosChars(t: Termios) struct { erase: u8, kill: u8, eof: u8 } {
 pub const WinSize = struct { rows: u16, cols: u16 };
 
 pub fn winsize(fd: i32) ?WinSize {
-    if (comptime !is_linux) return null;
-    var w: [4]u16 = @splat(0);
-    if (linux.errno(linux.ioctl(fd, TIOCGWINSZ_, @intFromPtr(&w))) != .SUCCESS) return null;
-    if (w[1] == 0) return null;
-    return .{ .rows = w[0], .cols = w[1] };
+    const w = stty.getWinSize(fd) catch return null;
+    if (w.cols == 0) return null;
+    return .{ .rows = w.rows, .cols = w.cols };
 }
 
 pub fn getpgrp() i32 {

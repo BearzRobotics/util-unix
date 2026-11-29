@@ -78,5 +78,17 @@ paths can be FIFOs.
 - The forked child keeps using the caller's `Io`. That is safe with
   `Io.Threaded.init_single_threaded`, which `sh` uses; an embedding program must
   pass an `Io` that is safe after `fork`.
-- `docs/std-io-gaps.md` needs correcting: Zig 0.17.1 can change and read the
-  current directory by path (row 22), and `File.setOwner` works (row 3).
+- `docs/std-io-gaps.md` was corrected with this: Zig 0.17.1 can change and
+  read the current directory by path (row 22), and `File.setOwner` works (row 3).
+
+## Wrappers that look alike and stay two
+
+The terminal structure, its ioctl requests and the window-size query are
+defined once, in `lib/stty.zig`, and used by `sys.zig`. These stay apart:
+
+| In `sys.zig` | Elsewhere | Why both |
+|---|---|---|
+| `stat`, `fstat` | `lib/fsown.zig` `statAt`, `statHandle` | the shell needs size and times, takes a path and reports an error number; the ownership library asks for fewer fields, relative to an open directory, and reports a Zig error set |
+| `umaskGet`, `umaskSet` | `lib/proc.zig` `umask` | the library may run beside other threads and so reads `/proc`, which does not change the mask; the shell is one thread and must not take a descriptor a script may be using |
+| `strerror` (by error number) | `cli.errText` and `selinux.describe` (by Zig error) | different keys: one words what a system call returned, the others what a `std.Io` or extended-attribute call returned; `selinux.describe` is a library function with texts of its own |
+
