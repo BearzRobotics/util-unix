@@ -572,6 +572,14 @@ pub fn execNode(sh: *Shell, node: *const Node) u8 {
     return st;
 }
 
+/// Run what a decision hangs on (the left of `&&` and `||`, the condition of
+/// `if`, `while` and `until`): `set -e` does not act on its failure.
+fn execCondition(sh: *Shell, node: *const Node) u8 {
+    sh.noerrexit += 1;
+    defer sh.noerrexit -= 1;
+    return execNode(sh, node);
+}
+
 fn execInner(sh: *Shell, node: *const Node) u8 {
     switch (node.kind) {
         .simple => |s| {
@@ -580,9 +588,7 @@ fn execInner(sh: *Shell, node: *const Node) u8 {
         },
         .pipeline => |p| return execPipeline(sh, node, p.negate, p.commands),
         .and_or => |ao| {
-            sh.noerrexit += 1;
-            const l = execNode(sh, ao.left);
-            sh.noerrexit -= 1;
+            const l = execCondition(sh, ao.left);
             if (sh.flow != .none) return l;
             const run_right = switch (ao.op) {
                 .and_if => l == 0,
@@ -619,9 +625,7 @@ fn execInner(sh: *Shell, node: *const Node) u8 {
         .group => |body| return if (body) |b| execNode(sh, b) else 0,
         .redirected => |r| return execRedirected(sh, r.body, r.redirs),
         .if_clause => |c| {
-            sh.noerrexit += 1;
-            const cs = execNode(sh, c.cond);
-            sh.noerrexit -= 1;
+            const cs = execCondition(sh, c.cond);
             if (sh.flow != .none) return cs;
             if (cs == 0) return if (c.then) |t| execNode(sh, t) else 0;
             if (c.otherwise) |o| return execNode(sh, o);
@@ -793,9 +797,7 @@ fn execLoop(sh: *Shell, until: bool, cond: *const Node, body: ?*const Node) u8 {
     sh.loop_depth += 1;
     defer sh.loop_depth -= 1;
     while (true) {
-        sh.noerrexit += 1;
-        const c = execNode(sh, cond);
-        sh.noerrexit -= 1;
+        const c = execCondition(sh, cond);
         if (sh.flow != .none) {
             // `break` and `continue` in the condition act on this loop
             if (sh.flow == .break_loop or sh.flow == .continue_loop) {

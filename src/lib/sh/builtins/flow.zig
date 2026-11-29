@@ -139,26 +139,27 @@ pub fn dot(sh: *Shell, a: Allocator, args_in: []const []const u8) u8 {
         sh.diagCmdK(.cannot_open, path, ".", "cannot open {s}: {s}", .{ path, if (e == sys.E_NOENT) "No such file" else sys.strerror(e) });
         return die(sh, 2);
     };
-    var old: std.ArrayList([]u8) = .empty;
+    // with arguments, they are the positional parameters while the file runs
     const have_args = args.len > 2;
+    var caller_params: std.ArrayList([]u8) = .empty;
     if (have_args) {
-        old = sh.params;
+        caller_params = sh.params;
         sh.params = .empty;
-        sh.setParams(args[2..]) catch |oe| return sh.oom(oe);
     }
+    defer if (have_args) {
+        for (sh.params.items) |p| sh.gpa.free(p);
+        sh.params.deinit(sh.gpa);
+        sh.params = caller_params;
+    };
+    if (have_args) sh.setParams(args[2..]) catch |oe| return sh.oom(oe);
     const saved_line = sh.line;
+    defer sh.line = saved_line;
     sh.source_depth += 1;
+    defer sh.source_depth -= 1;
     var st = exec.runSource(sh, text, .{}) catch 2;
-    sh.source_depth -= 1;
-    sh.line = saved_line;
     if (sh.flow == .return_func) {
         sh.flow = .none;
         st = sh.status;
-    }
-    if (have_args) {
-        for (sh.params.items) |p| sh.gpa.free(p);
-        sh.params.deinit(sh.gpa);
-        sh.params = old;
     }
     return st;
 }
