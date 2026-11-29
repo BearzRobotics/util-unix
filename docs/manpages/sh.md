@@ -315,6 +315,36 @@ A script on standard input is read and run command by command, 8192 bytes at a t
     sh --diagnostics=json -n script.sh
     sh --explain SH1007
 
+# SECURITY CONSIDERATIONS
+
+Scripts, the environment, history files and what is typed are input to a program that runs commands. Run only scripts you trust: a script has all the rights of the user running it.
+
+Privileges
+: **sh** needs none. When its real and effective user or group ids differ (a set-user-id or set-group-id program started it), it first gives up the effective ones and runs as the real user and group; if that fails it ends with status 2. **-p** keeps them. While the ids differ, **ENV**, **$HOME/.profile** and **HISTFILE** are not used; a login shell still runs **/etc/profile**.
+
+**-p** trusts the environment
+: With **-p** the shell takes from the environment what it always does, **PATH** among it, and expands **PS1**, **PS2** and **PS4**, command substitutions included, when it prints them (**PS4** under **set -x**, in a script too). Do not use **-p** where someone with fewer rights chooses the environment or the script.
+
+The environment
+: Only names that are valid shell names become variables, and no functions are taken from it. **IFS** is always set to space, tab and newline. Without **PATH** the search path is /usr/local/sbin, /usr/local/bin, /usr/sbin, /usr/bin, /sbin and /bin, which does not include the current directory.
+
+Files the shell makes
+: Here-documents are held in memory, not in files. The files **fc** and the vi command **v** give to an editor are made in **TMPDIR** (default /tmp) under names with a random part, only if no file or link of that name exists, readable by their owner only, and removed afterwards. A saved history file is readable by its owner only; it may hold whatever was typed, secrets included.
+
+An embedding program
+: The library takes over the process it runs in (see decision 0009).
+
+# COMPATIBILITY
+
+Platforms
+: Linux, on architectures with the generic termios layout (x86, arm, arm64, riscv, s390x, loongarch). Tested on x86-64 with glibc and, the whole suite in a container, with musl (Alpine 3.22); CI repeats both. Other architectures and systems are not supported: a build for macOS compiles, which CI checks, but the shell's system calls fail there. Line editing expects a VT100 or xterm compatible terminal.
+
+Standards
+: See STANDARDS, DIFFERENCES FROM DASH and docs/posix-shell-differences.md.
+
+Stability
+: The options of POSIX and the diagnostic codes are stable. The library interface, **util_unix.sh**, may change between releases.
+
 # SEE ALSO
 
 docs/compatibility/sh.md, docs/posix-shell-differences.md, docs/sh-diagnostics.md, decision 0009.
