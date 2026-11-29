@@ -34,7 +34,6 @@ const long_options = [_]cli.Long(Option){
     .{ .name = "version", .tag = .version },
 };
 /// Equal for the names that are one option: "mesg", "message", "writable".
-
 pub fn main(ctx: cli.Context) u8 {
     var o: uu.who.Options = .{ .now = 0 };
     var heading = false;

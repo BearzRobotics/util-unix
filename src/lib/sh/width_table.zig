@@ -2,6 +2,8 @@
 //! Column widths, generated from Unicode 16.0.0 (EastAsianWidth and the general
 //! categories). Do not edit by hand.
 
+// The tables stay four ranges to a line.
+// zig fmt: off
 /// Characters that take no column, from U+0300 up.
 pub const zero_width = [_][2]u21{
     .{ 0x0300, 0x036f }, .{ 0x0483, 0x0489 }, .{ 0x0591, 0x05bd }, .{ 0x05bf, 0x05bf },

@@ -341,7 +341,6 @@ pub fn releaseSignals(sh: *Shell) void {
     }
 }
 
-
 // --- reaping and waiting ---------------------------------------------------------
 
 fn findProc(sh: *Shell, pid: i32) ?struct { j: *Job, p: *Proc } {

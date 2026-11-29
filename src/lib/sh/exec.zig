@@ -995,9 +995,9 @@ pub fn applyRedirs(sh: *Shell, a: Allocator, redirs: []const *ast.Redirect, save
                 if (!saveFd(sh, n, save)) return false;
                 _ = sys.dup2(m, n) catch {
                     {
-            var fb: [16]u8 = undefined;
-            sh.diagK(.bad_fd, std.fmt.bufPrint(&fb, "{d}", .{n}) catch "", "{d}: Bad file descriptor", .{n});
-        }
+                        var fb: [16]u8 = undefined;
+                        sh.diagK(.bad_fd, std.fmt.bufPrint(&fb, "{d}", .{n}) catch "", "{d}: Bad file descriptor", .{n});
+                    }
                     return false;
                 };
             },

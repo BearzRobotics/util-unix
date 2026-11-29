@@ -891,7 +891,7 @@ pub fn pollIn(fd: i32, timeout_ms: i32) bool {
     var p = [1]linux.pollfd{.{ .fd = fd, .events = 1, .revents = 0 }};
     const r = linux.poll(&p, 1, timeout_ms);
     if (linux.errno(r) != .SUCCESS) {
-        last_errno = @intFromEnum(linux.errno(r));
+        last_errno = @backingInt(linux.errno(r));
         return false;
     }
     return r > 0;

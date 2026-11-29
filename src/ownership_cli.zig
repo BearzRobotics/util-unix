@@ -33,7 +33,6 @@ const long_options = [_]cli.Long(Opt){
     .{ .name = "version", .tag = .version },
 };
 
-
 const Parsed = struct {
     recurse: bool = false,
     traversal: own.Traversal = .physical,

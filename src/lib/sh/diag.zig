@@ -603,8 +603,15 @@ test "rich rendering of a mismatched closer" {
     defer arena.deinit();
     const a = arena.allocator();
     const d: Diagnostic = .{
-        .code = 1007, .kind = .mismatched_closer, .label = "s.sh", .line = 3, .column = 1, .end_column = 3,
-        .token = "fi", .expected = "done", .opener = .{ .name = "while", .line = 1, .column = 1 },
+        .code = 1007,
+        .kind = .mismatched_closer,
+        .label = "s.sh",
+        .line = 3,
+        .column = 1,
+        .end_column = 3,
+        .token = "fi",
+        .expected = "done",
+        .opener = .{ .name = "while", .line = 1, .column = 1 },
         .posix = "Syntax error: \"fi\" unexpected (expecting \"done\")",
         .source = "while true; do\n  echo x\nfi\n",
     };

@@ -1735,9 +1735,7 @@ pub const Parser = struct {
             .redirs = try redirs.toOwnedSlice(a),
         } });
     }
-
 };
-
 
 /// Parse text as the body of an unquoted here-document: only `$` and backquote
 /// expansions (used for PS4, which is expanded when it is printed).

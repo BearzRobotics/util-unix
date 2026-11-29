@@ -139,8 +139,8 @@ test "a command is never run with what a failed allocation left behind" {
         fn see(ctx: ?*anyopaque, _: *shell.Shell, args: []const []const u8) u8 {
             const c: *@This() = @ptrCast(@alignCast(ctx.?));
             const wanted = [_]struct { []const u8, []const u8 }{
-                .{ "assign", "hellohello" }, .{ "export", "hellohello!" }, .{ "param", "one two" },
-                .{ "subst", "<hellohello>" }, .{ "func", "in:arg" },       .{ "local", "inner outer" },
+                .{ "assign", "hellohello" },  .{ "export", "hellohello!" }, .{ "param", "one two" },
+                .{ "subst", "<hellohello>" }, .{ "func", "in:arg" },        .{ "local", "inner outer" },
                 .{ "prefix", "p p-q" },       .{ "getopts", "a:val" },      .{ "arith", "42" },
                 .{ "for", "xyz" },            .{ "readonly", "kept" },      .{ "default", "dflt dflt" },
             };

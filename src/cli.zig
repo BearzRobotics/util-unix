@@ -150,8 +150,8 @@ pub fn printVersion(ctx: Context) bool {
         \\Built with Zig {s} for {s}-{s} ({s}).
         \\
     , .{
-        ctx.name,                           version,
-        repo_url,                           builtin.zig_version_string,
+        ctx.name,                          version,
+        repo_url,                          builtin.zig_version_string,
         @tagName(builtin.target.cpu.arch), @tagName(builtin.target.os.tag),
         switch (builtin.mode) {
             .Debug => "Debug",
@@ -460,7 +460,7 @@ test "long options: abbreviations, synonyms and values" {
     const t = std.testing;
     const Tag = enum { quiet, file, verbose, version };
     const table = &[_]Long(Tag){
-        .{ .name = "quiet", .tag = .quiet },     .{ .name = "quieter", .tag = .quiet },
+        .{ .name = "quiet", .tag = .quiet },              .{ .name = "quieter", .tag = .quiet },
         .{ .name = "file", .tag = .file, .value = true }, .{ .name = "verbose", .tag = .verbose },
         .{ .name = "version", .tag = .version },
     };

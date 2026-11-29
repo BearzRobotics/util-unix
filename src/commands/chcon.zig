@@ -27,7 +27,6 @@ const long_options = [_]cli.Long(Opt){
     .{ .name = "version", .tag = .version },
 };
 
-
 pub fn main(ctx: cli.Context) u8 {
     var recurse = false;
     var verbose = false;
