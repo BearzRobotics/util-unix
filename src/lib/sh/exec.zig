@@ -1735,7 +1735,7 @@ pub fn readFile(a: Allocator, path: []const u8) ?[]const u8 {
     const fd = sys.open(path, .{ .cloexec = true }, 0) catch return null;
     defer sys.close(fd);
     var data: std.ArrayList(u8) = .empty;
-    sys.readToEnd(a, fd, &data, std.math.maxInt(usize)) catch return null;
+    sys.readToEnd(a, fd, &data, sys.max_script_bytes) catch return null;
     return data.items;
 }
 

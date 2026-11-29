@@ -642,6 +642,14 @@ rc=0"
 must "with nothing to read, the status comes from the -c text" 'me=$(readlink /proc/$$/exe); "$me" -c -s "(exit 7)" </dev/null; echo $?' "7
 rc=0"
 
+# QUAL-12: a file read whole is at most 256 MiB (dash reads it as it goes)
+must "a sourced file without end is refused" 'command . /dev/zero 2>err; echo $?; grep -c "File too large" err' "2
+1
+rc=0"
+must "so is a script file" 'me=$(readlink /proc/$$/exe); "$me" /dev/zero 2>err; echo $?; grep -c "File too large" err' "2
+1
+rc=0"
+
 must "a wildcard that cannot be read does not run the command" 'mkdir -p g/a g/b; : > g/a/x; : > g/b/x; (ulimit -n 3; set -- g/*/x; echo "ran with $#") 2>err; echo $?; grep -c "cannot read the directory" err' "2
 1
 rc=0"

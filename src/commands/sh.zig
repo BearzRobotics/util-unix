@@ -24,9 +24,11 @@ const diag = sh.diag;
 
 const usage_text = @embedFile("sh_help.txt");
 
-fn readAll(gpa: std.mem.Allocator, fd: i32) ?[]u8 {
+/// The text of a script file; null when it cannot be read.
+fn readScript(gpa: std.mem.Allocator, fd: i32) error{TooLarge}!?[]u8 {
     var data: std.ArrayList(u8) = .empty;
-    sys.readToEnd(gpa, fd, &data, std.math.maxInt(usize)) catch return null;
+    defer data.deinit(gpa);
+    sys.readToEnd(gpa, fd, &data, sys.max_script_bytes) catch |e| return if (e == error.TooLarge) error.TooLarge else null;
     return data.toOwnedSlice(gpa) catch null;
 }
 
@@ -335,7 +337,12 @@ fn findSource(ctx: cli.Context, invocation: *Invocation, argv0_buf: *[512]u8) un
         return .{ .exit = 127 };
     };
     defer sys.close(fd);
-    return .{ .ok = .{ .from = .{ .file = readAll(ctx.gpa, fd) }, .name = path, .label = path, .params = rest[1..] } };
+    const text = readScript(ctx.gpa, fd) catch {
+        var buf: [512]u8 = undefined;
+        argError(ctx, invocation.style orelse .posix, .cannot_open_script, path, std.fmt.bufPrint(&buf, "0: Can't read {s}: {s}", .{ path, sys.strerror(sys.errno()) }) catch "Can't read script: File too large");
+        return .{ .exit = 2 };
+    };
+    return .{ .ok = .{ .from = .{ .file = text }, .name = path, .label = path, .params = rest[1..] } };
 }
 
 fn interactiveOnTerminal(ctx: cli.Context, invocation: *Invocation) void {

@@ -99,6 +99,7 @@ pub const E_NOMEM: u16 = 12;
 pub const E_ACCES: u16 = 13;
 pub const E_EXIST: u16 = 17;
 pub const E_NOTDIR: u16 = 20;
+pub const E_FBIG: u16 = 27;
 pub const E_ISDIR: u16 = 21;
 pub const E_INVAL: u16 = 22;
 pub const E_PIPE: u16 = 32;
@@ -224,8 +225,15 @@ pub fn read(fd: i32, buf: []u8) Error!usize {
     return check(linux.read(fd, buf.ptr, buf.len));
 }
 
+/// The most the shell reads of a file it takes in whole: a script file, what
+/// `.` reads, a startup file, what the editor of `fc` leaves. A bound, so that
+/// `. /dev/zero` cannot take all memory (QUAL-12). Commands read from standard
+/// input are read as they run and have no limit.
+pub const max_script_bytes: usize = 256 << 20;
+
 /// Append all that `fd` still has to `out`, retrying on EINTR. `error.TooLarge`
-/// past `max` bytes. On any error the text read is not the whole of it.
+/// past `max` bytes, with errno set to "File too large". On any error the text
+/// read is not the whole of it.
 pub fn readToEnd(gpa: std.mem.Allocator, fd: i32, out: *std.ArrayList(u8), max: usize) (Error || error{ OutOfMemory, TooLarge })!void {
     var chunk: [8192]u8 = undefined;
     while (true) {
@@ -234,7 +242,10 @@ pub fn readToEnd(gpa: std.mem.Allocator, fd: i32, out: *std.ArrayList(u8), max: 
             return e;
         };
         if (n == 0) return;
-        if (n > max -| out.items.len) return error.TooLarge;
+        if (n > max -| out.items.len) {
+            last_errno = E_FBIG;
+            return error.TooLarge;
+        }
         try out.appendSlice(gpa, chunk[0..n]);
     }
 }
@@ -921,5 +932,6 @@ test "readToEnd stops at its limit and reports a failed read" {
     out.clearRetainingCapacity();
     _ = linux.lseek(fd, 0, 0);
     try std.testing.expectError(error.TooLarge, readToEnd(a, fd, &out, 9));
+    try std.testing.expectEqualStrings("File too large", strerror(errno()));
     try std.testing.expectError(error.Sys, readToEnd(a, -1, &out, 9));
 }

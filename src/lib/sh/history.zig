@@ -231,7 +231,7 @@ pub fn editText(sh: *Shell, a: Allocator, kind: []const u8, editor: []const u8, 
     const fd = sys.open(temp.path, .{ .cloexec = true }, 0) catch return .{ .system = .{ .step = .read, .path = temp.path, .errno = sys.errno() } };
     defer sys.close(fd);
     var data: std.ArrayList(u8) = .empty;
-    sys.readToEnd(a, fd, &data, std.math.maxInt(usize)) catch |e| switch (e) {
+    sys.readToEnd(a, fd, &data, sys.max_script_bytes) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         // part of the commands must not run as if it were all of them
         error.Sys, error.TooLarge => return .{ .system = .{ .step = .read, .path = temp.path, .errno = sys.errno() } },

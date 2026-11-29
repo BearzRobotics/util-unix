@@ -315,6 +315,10 @@ A script on standard input is read and run command by command, 8192 bytes at a t
     sh --diagnostics=json -n script.sh
     sh --explain SH1007
 
+# LIMITATIONS
+
+A file that is taken in whole may be at most 256 MiB: a script file, a file read by **.**, a startup file and what the editor of **fc** leaves. A larger one is refused with "File too large". Commands read from standard input are read as they run and have no such limit, so a larger script can be run as **sh < file** (it then shares its standard input with the commands it runs).
+
 # SECURITY CONSIDERATIONS
 
 Scripts, the environment, history files and what is typed are input to a program that runs commands. Run only scripts you trust: a script has all the rights of the user running it.
