@@ -1,11 +1,12 @@
 util-unix — Specification
-Status: Draft 0.3
+Status: Draft 0.4
 Implementation language: Zig
 Engineering policy: AGENTS.md
 Scope: Unix/POSIX-specific system utilities
 1. Purpose
 util-unix is an independent collection of Unix-oriented system utilities written in Zig. It complements, but does not depend on, the portable Core Utils project.
 
+It also provides a POSIX shell, sh (section 16, decision 0009).
 Unlike Core Utils, util-unix targets operations whose useful semantics depend on Unix/POSIX facilities. It does not duplicate commands maintained by upstream util-linux, except the six that decision 0006 assigns to it (stty, who, pinky, chcon, runcon, hostname). The project is not required to run on Windows, and Linux-only utilities are permitted when their interfaces are explicitly identified.
 
 The project complements rather than replaces upstream util-linux. Its name does not imply affiliation with that project. Command ownership is determined by function and existing upstream maintenance, not historical GNU package boundaries.
@@ -22,7 +23,8 @@ The project complements rather than replaces upstream util-linux. Its name does 
 - Supporting Windows as a general target.
 - Reimplementing commands whose primary semantics are portable and belong in Core Utils.
 - Reimplementing or replacing commands maintained by upstream util-linux, including their Linux-specific administration tools.
-- Reimplementing a shell, init system, login manager, or device manager as an incidental part of this project.
+- Reimplementing an init system, login manager, or device manager as an incidental part of this project.
+- Any shell other than the POSIX shell of section 16, or extensions to the shell language beyond POSIX.
 - Hiding Linux-specific functionality behind misleading claims of universal POSIX support.
 - Requiring DKBuilder, DKDE, or a particular distribution.
 4. Scope and command classification
@@ -32,6 +34,7 @@ Unix identities and permissions	Unix ownership, group membership, and permission
 Unix account/database lookup	System databases and identity lookup	getent
 Terminal and OS identity	Unix-oriented commands not owned by util-linux or Core Utils	tty, uname, stty, hostname, who, pinky (decisions 0005, 0006)
 Security	SELinux contexts	chcon, runcon (decision 0006)
+Shell	A POSIX shell with interactive use (section 16)	sh (decision 0009)
 Account administration	Optional, security-sensitive scope; avoid duplicating established implementations without a documented reason	useradd, userdel, usermod (deferred)
 
 
@@ -63,8 +66,11 @@ Linux (musl)	Primary target
 Linux (glibc)	Primary target
 FreeBSD / other BSD	Optional, per-command
 macOS	Optional, per-command
+Other Unix-like systems (for example Redox)	Optional, per-command
 Windows	Out of scope
 
+
+No port beyond Linux is planned. One may be added if someone asks for it, and only to a Unix-like system.
 
 Per-command support MUST be documented; successful compilation alone does not establish behavioral compatibility.
 6.3 Terminal color policy
@@ -78,7 +84,8 @@ Few util-unix commands are expected to colorize output, but any command that doe
 - Tests: each part that can emit SGR sequences needs tests for NO_COLOR set, set to empty, TERM=dumb, and overridden by an explicit option, with a terminal on the output stream.
 7. Architecture
 7.1 Native Zig implementation
-- Library first (decision 0002): each command's logic lives in the Zig module `util_unix` (src/lib/, exported from build.zig) and takes std.Io; the executables in src/commands/ are thin wrappers that parse arguments, call the library, and format diagnostics. Other projects (for example DKDE) depend on the module.
+- Library first (decision 0002): each command's logic lives in the Zig module `util_unix` (src/lib/, exported from build.zig) and takes std.Io; the executables in src/commands/ are thin wrappers that parse arguments, call the library, and format diagnostics. Other projects (for example DKDE) depend on the module. The shell library is an exception to library-first conventions: it takes over the process it runs in (section 16.4).
+- Use std.Io where it does the job. std.Io is still young in Zig. Where it does not fit, the maintainer approves the exception, and a decision record says why for each operation (decisions 0003 and 0006; 0011 for the shell). Revisit these when the Zig toolchain changes.
 - Use Zig modules for reusable system operations where useful.
 - Separate command-line parsing from privileged operations and system interfaces.
 - Keep Linux-specific implementations behind explicit backend boundaries where cross-Unix support is intended.
@@ -148,6 +155,7 @@ hostname	Host name	Implemented — decision 0006 (/etc/hosts only, no DNS)
 pinky	User information	Implemented — decision 0006 (utmp file, not logind; short format unverified against GNU)
 chcon	SELinux file contexts	Implemented — decision 0006
 runcon	SELinux process contexts	Implemented — decision 0006 (transition unverified; -c unsupported)
+sh	POSIX shell	Implemented — decision 0009 (section 16; Linux only)
 stty	Terminal settings	Implemented — decision 0006 (generic-termios architectures)
 who	Logged-in users	Implemented — decision 0006 (utmp file, not logind)
 useradd	Account management	Deferred — scope/security review; consider existing shadow utilities
@@ -178,3 +186,32 @@ This exclusion list is illustrative and MUST NOT substitute for checking the cur
 - No implemented command overlaps the verified upstream util-linux inventory or Core Utils ownership list, other than the six named in decision 0006.
 - Documentation identifies authoritative references and limitations.
 References to consult during implementation: POSIX Shell and Utilities; Linux man-pages; Linux kernel documentation; official util-linux command inventory/source (for exclusion checks); relevant BSD/macOS manuals for supported commands. This draft does not claim that each candidate command has been verified against those sources.
+
+16. The POSIX shell (sh)
+16.1 Scope and ownership
+- sh implements the POSIX.1-2024 Shell Command Language as a library (util_unix.sh) and a thin command, in the executable build modes of section 8.
+- It includes interactive use: prompts, vi and emacs line editing, history and fc, tab completion, and job control.
+- It is written for this project; no code is borrowed from dksh.
+- Ownership check (section 4): the installed util-linux 2.41.3 packages of the development machine (Ubuntu 2.41.3-3ubuntu2.2) ship no shell. The upstream util-linux inventory has not been checked separately. The Core Utils specification (util-core) excludes sh "pending a separate shell specification"; this section is where util-unix specifies it, and Core Utils does not own a shell.
+16.2 Language and reference behavior
+- POSIX only, in one mode. There is no --posix switch and no extension flag. A construct POSIX does not define is an error; where it is recognizable (for example [[, function, source, local) the diagnostic says it is not POSIX and what to use instead.
+- Reference shells: dash and FreeBSD sh. Where they agree, that behavior is the standard, and a deviation needs a written good reason. Where they differ, POSIX decides; where POSIX is silent, sh matches dash and records the choice. bash --posix, BusyBox ash and yash are comparison points, not targets.
+- Deliberate differences are recorded in docs/posix-shell-differences.md with the POSIX citation, and in the manual page.
+16.3 Diagnostics
+- Decision 0008 applies. Messages may be clearer than dash's, with exit statuses unchanged (including 2, 126 and 127). Each diagnostic has a stable code.
+- sh --check analyzes a script without running it and reports constructs that are not POSIX.
+- Colored diagnostics follow section 6.3.
+16.4 Embedding
+- The library takes over the process it runs in: it can replace or end that process, changes process-wide state (directory, umask, limits, signal dispositions, process groups, the controlling terminal), uses descriptors 0 to 9, reaps any child, and supports one shell in one single-threaded process. Decision 0009 lists the details and the keep_process option.
+- The library documentation MUST state these limits. A host that cannot accept them runs the sh program as a child process.
+- The forked child continues to use the caller's std.Io, so the caller's std.Io MUST be safe to use after fork.
+16.5 Platform
+- Linux (musl and glibc) is the supported platform. Section 6.2 governs ports.
+16.6 Safety and testing
+- Script text, the environment, history files and terminal input are untrusted. Input must not cause a crash, memory error or silent loss of an error; an operation that cannot be completed reports failure.
+- Tests that run the shell MUST run with a memory limit and a time limit, so a runaway case cannot exhaust the machine.
+- Required tests: unit tests, differential tests against the reference shells, tests of interactive use on a pseudo-terminal, and runs on both glibc and musl. Third-party conformance suites are run when present, and their results must not get worse.
+16.7 Open (not yet requirements)
+- Decision 0009 proposes a second milestone, to be confirmed: conformance suites driven to near 100%, long fuzz campaigns on the parser and expander, benchmarks, a stable embedding API, and login-shell use.
+- The stability of the util_unix.sh API. It may change between releases until a separate decision says otherwise.
+
