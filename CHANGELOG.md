@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
 - `id -Z` and `runcon -c` work on SELinux systems (not yet run against a
   loaded policy).
