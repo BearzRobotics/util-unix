@@ -2,8 +2,8 @@
 //! id: thin wrapper over `util_unix.identity`.
 //!
 //! Names come from /etc/passwd and /etc/group only (decision 0004). SELinux
-//! contexts are not supported: -Z reports that, as GNU does on a kernel
-//! without SELinux.
+//! contexts are read from the kernel on a SELinux system; elsewhere -Z
+//! refuses, as GNU does.
 //! References: POSIX.1-2024 id; GNU coreutils 9.7 "id invocation".
 
 const std = @import("std");
@@ -89,8 +89,16 @@ pub fn main(ctx: cli.Context) u8 {
         };
     }
 
+    if (context and !uu.selinux.enabled(ctx.io, ctx.gpa)) {
+        cli.warn(ctx, "--context (-Z) works only on an SELinux-enabled kernel", .{});
+        return 1;
+    }
+    if (context and users.items.len > 0) {
+        cli.warn(ctx, "cannot print security context when user specified", .{});
+        return 1;
+    }
     const only_one = @as(u8, @intFromBool(user)) + @intFromBool(group) + @intFromBool(groups);
-    if (only_one > 1) {
+    if (only_one + @intFromBool(context) > 1) {
         cli.warn(ctx, "cannot print \"only\" of more than one choice", .{});
         return 1;
     }
@@ -106,9 +114,22 @@ pub fn main(ctx: cli.Context) u8 {
         cli.warn(ctx, "option --json cannot be combined with -u, -g, -G, -n, -r, -z or -Z", .{});
         return 1;
     }
+    // The process's own context is also part of the default description.
+    var current: ?[]u8 = null;
+    defer if (current) |c| ctx.gpa.free(c);
+    if (context or (only_one == 0 and users.items.len == 0 and !as_json and !cli.posixlyCorrect(ctx) and uu.selinux.enabled(ctx.io, ctx.gpa))) {
+        current = uu.selinux.currentContext(ctx.io, ctx.gpa);
+    }
     if (context) {
-        cli.warn(ctx, "--context (-Z) works only on an SELinux-enabled kernel", .{});
-        return 1;
+        const text = current orelse {
+            cli.warn(ctx, "can't get process context", .{});
+            return 1;
+        };
+        var cbuf: [256]u8 = undefined;
+        var out = Io.File.stdout().writerStreaming(ctx.io, &cbuf);
+        out.interface.print("{s}{c}", .{ text, @as(u8, if (zero) 0 else '\n') }) catch return cli.outputFailed(ctx, &out, 1);
+        out.interface.flush() catch return cli.outputFailed(ctx, &out, 1);
+        return 0;
     }
 
     var db = uu.userdb.Db.load(ctx.io, ctx.gpa, .{}) catch |e| {
@@ -125,6 +146,7 @@ pub fn main(ctx: cli.Context) u8 {
         .real = real,
         .zero = zero,
         .unnamed = shared.unnamedWarning(&ctx),
+        .context = current,
     };
 
     var status: u8 = 0;

@@ -28,7 +28,7 @@ Prints user and group information for each USER (a name, or a decimal uid when n
 : Ignored.
 
 **-Z**, **--context**
-: Always fails: no SELinux support.
+: Print only the security context of the process. Refused unless SELinux is enabled, and with a USER operand. On a SELinux system the default format ends in `context=...` (not for a USER, nor with `POSIXLY_CORRECT`).
 
 **--json**: print one JSON object per operand (not in GNU): uid, user, gid, group, euid, euser, egid, egroup, and groups as a list of {id, name}; a name the database lacks is null. Cannot be combined with -u, -g, -G, -n, -r, -z or -Z.
 
@@ -81,7 +81,7 @@ See docs/compatibility/id.md for the references consulted, what is POSIX and wha
 
 # LIMITATIONS
 
-No SELinux context. The number of supplementary groups is limited only by the kernel (65536); a 1503-group process was tested in a VM. See docs/compatibility/id.md.
+The SELinux paths have not been run on a system with a policy. The number of supplementary groups is limited only by the kernel (65536); a 1503-group process was tested in a VM. See docs/compatibility/id.md.
 
 # PERFORMANCE
 

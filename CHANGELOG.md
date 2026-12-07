@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `id -Z` and `runcon -c` work on SELinux systems (not yet run against a
+  loaded policy).
 - `uname -A`/`--all-labeled`, as in coreutils 9.12.
 - `hostname -I` and `-A` (`-A` from `/etc/hosts` only).
 

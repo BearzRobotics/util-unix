@@ -20,7 +20,7 @@ Option parsing stops at the first operand: everything from CONTEXT or COMMAND on
 
 **-u**, **--user=**USER, **-r**, **--role=**ROLE, **-t**, **--type=**TYPE, **-l**, **--range=**RANGE: replace that part of the current context.
 
-**-c**, **--compute**: compute the transition from the policy. Not supported: it fails when SELinux is enabled.
+**-c**, **--compute**: start from the context the policy gives a process that runs COMMAND's file, instead of the current one; the options above still replace parts of it. COMMAND is then a path: PATH is not searched.
 
 **--help**, **--version**: print and exit 0.
 

@@ -49,6 +49,8 @@ pub const Options = struct {
     /// -z: NUL instead of whitespace delimiters (not for `.default`).
     zero: bool = false,
     unnamed: ?Unnamed = null,
+    /// The SELinux context, added to the `.default` description.
+    context: ?[]const u8 = null,
 };
 
 /// The ids to describe. `groups` are supplementary groups in any order. A list
@@ -137,6 +139,7 @@ pub fn write(w: *Io.Writer, db: *const userdb.Db, opts: Options, ids: Ids) Io.Wr
                 try w.print(",{d}", .{g});
                 try writeLabel(w, groupName(db, g));
             }
+            if (opts.context) |c| try w.print(" context={s}", .{c});
             try w.writeByte('\n');
             return true;
         },

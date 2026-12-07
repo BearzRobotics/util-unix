@@ -248,6 +248,50 @@ fn readUpTo(io: Io, gpa: Allocator, path: []const u8, limit: usize) ?[]u8 {
     return r.interface.allocRemaining(gpa, .limited(limit)) catch null;
 }
 
+pub const ComputeError = error{ InvalidArgument, AccessDenied, Unsupported, Unexpected, OutOfMemory };
+
+/// The context a process in `source` gets by executing a file in `target`:
+/// what security_compute_create(3) asks of the loaded policy, through
+/// selinuxfs. The caller frees the result.
+pub fn computeProcessContext(io: Io, gpa: Allocator, source: []const u8, target: []const u8) ComputeError![]u8 {
+    if (comptime !is_linux) return error.Unsupported;
+    const index = readSmall(io, gpa, "/sys/fs/selinux/class/process/index") orelse return error.Unsupported;
+    defer gpa.free(index);
+    var buf: [8192]u8 = undefined;
+    const request = createRequest(&buf, source, target, std.mem.trim(u8, index, " \n\x00")) orelse return error.InvalidArgument;
+    // One transaction: the answer is read from the descriptor written to.
+    const f = Io.Dir.cwd().openFile(io, "/sys/fs/selinux/create", .{ .mode = .read_write }) catch |e| return switch (e) {
+        error.AccessDenied, error.PermissionDenied => error.AccessDenied,
+        else => error.Unexpected,
+    };
+    defer f.close(io);
+    switch (linux.errno(linux.write(f.handle, request.ptr, request.len))) {
+        .SUCCESS => {},
+        .INVAL => return error.InvalidArgument,
+        .ACCES, .PERM => return error.AccessDenied,
+        else => return error.Unexpected,
+    }
+    var answer: [4096]u8 = undefined;
+    const n = linux.read(f.handle, &answer, answer.len);
+    if (linux.errno(n) != .SUCCESS or n == 0) return error.Unexpected;
+    return gpa.dupe(u8, std.mem.sliceTo(answer[0..n], 0));
+}
+
+/// "source target class", as selinuxfs takes it; null when it does not fit or
+/// a context holds a blank, which would be read as another field.
+fn createRequest(buf: []u8, source: []const u8, target: []const u8, class: []const u8) ?[]u8 {
+    for ([_][]const u8{ source, target, class }) |part| {
+        if (part.len == 0 or std.mem.indexOfAny(u8, part, " \n\x00") != null) return null;
+    }
+    return std.fmt.bufPrint(buf, "{s} {s} {s}", .{ source, target, class }) catch null;
+}
+
+test "a transition request has three fields" {
+    var buf: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("a:b:c d:e:f 2", createRequest(&buf, "a:b:c", "d:e:f", "2").?);
+    try std.testing.expect(createRequest(&buf, "a b", "d:e:f", "2") == null);
+}
+
 pub const ExecContextError = error{ InvalidArgument, AccessDenied, Unsupported, Unexpected };
 
 /// Make the next execve() run in `context` (writes /proc/self/attr/exec). The

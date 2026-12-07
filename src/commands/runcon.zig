@@ -11,8 +11,8 @@
 //! printing the current context. The host used for development has no SELinux
 //! policy, so the transition itself (writing /proc/self/attr/exec and running
 //! the command) is written from proc_pid_attr(5) and has not been run against a
-//! policy; its messages are not compared with GNU's. `-c/--compute` (compute
-//! the transition context from the policy) is not supported.
+//! policy; its messages are not compared with GNU's. The same holds for
+//! `-c/--compute`, which asks the policy through selinuxfs.
 
 const std = @import("std");
 const Io = std.Io;
@@ -122,19 +122,35 @@ pub fn main(ctx: cli.Context) u8 {
         cli.warn(ctx, "{s} may be used only on a SELinux kernel", .{ctx.name});
         return 125;
     }
-    if (compute) {
-        cli.warn(ctx, "-c/--compute is not supported by this implementation", .{});
-        return 125;
-    }
-
     var built: ?[]u8 = null;
     defer if (built) |b| ctx.gpa.free(b);
     const context: []const u8 = given orelse blk: {
-        const cur = sel.currentContext(ctx.io, ctx.gpa) orelse {
+        var cur = sel.currentContext(ctx.io, ctx.gpa) orelse {
             cli.warn(ctx, "failed to get current context: No such file or directory", .{});
             return 125;
         };
         defer ctx.gpa.free(cur);
+        if (compute) {
+            // Start from what the policy would give the command's file.
+            const file = sel.getFileContext(ctx.gpa, rest[0], true) catch |e| {
+                const why = if (e == error.OutOfMemory) "memory exhausted" else sel.describe(@errorCast(e));
+                cli.warn(ctx, "failed to get security context of {f}: {s}", .{ cli.quoteaf(rest[0]), why });
+                return 125;
+            };
+            defer ctx.gpa.free(file);
+            const next = sel.computeProcessContext(ctx.io, ctx.gpa, cur, std.mem.sliceTo(file, 0)) catch |e| {
+                cli.warn(ctx, "failed to compute a new context: {s}", .{switch (e) {
+                    error.InvalidArgument => "Invalid argument",
+                    error.AccessDenied => "Permission denied",
+                    error.Unsupported => "Operation not supported",
+                    error.OutOfMemory => "memory exhausted",
+                    error.Unexpected => "Unknown error",
+                }});
+                return 125;
+            };
+            ctx.gpa.free(cur);
+            cur = next;
+        }
         var diag: sel.Edit = .{};
         built = sel.edit(ctx.gpa, cur, comps, &diag) catch |e| {
             switch (e) {
@@ -161,6 +177,14 @@ pub fn main(ctx: cli.Context) u8 {
     const argv = ctx.gpa.alloc([]const u8, rest.len) catch return cli.oom(ctx, 125);
     defer ctx.gpa.free(argv);
     for (rest, 0..) |r, k| argv[k] = r;
+    // With -c the command is the file whose context was looked at, so PATH
+    // is not searched (as GNU).
+    var direct: ?[]u8 = null;
+    defer if (direct) |d| ctx.gpa.free(d);
+    if (compute and std.mem.indexOfScalar(u8, argv[0], '/') == null) {
+        direct = std.fmt.allocPrint(ctx.gpa, "./{s}", .{argv[0]}) catch return cli.oom(ctx, 125);
+        argv[0] = direct.?;
+    }
     const err = std.process.replace(ctx.io, .{ .argv = argv, .exe = .detect, .environ_map = ctx.environ });
     // replace() returns only on failure.
     cli.warn(ctx, "{f}: {s}", .{ cli.quoteC(rest[0]), cli.errText(err) });
