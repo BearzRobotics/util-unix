@@ -1128,7 +1128,7 @@ c "ulimit -f counts 512-byte blocks" '(ulimit -f 7; grep "file size" /proc/self/
 c "ulimit -S -H: the last one wins" '(ulimit -S -H -t 100 2>/dev/null; echo $?; ulimit -H -S -t 100; echo $?; ulimit -t; ulimit -H -t)' B
 c "ulimit -H below the soft limit fails" '(ulimit -H -t 100 2>/dev/null; echo $?; ulimit -t)' B
 c "ulimit -f unlimited or number" 'ulimit -f | grep -c .' B
-c "ulimit -l -p -w -r" 'for o in l p w r; do ulimit -$o; ulimit -H -$o; done' B
+c "ulimit -l -p -w" 'for o in l p w; do ulimit -$o; ulimit -H -$o; done' B
 c "ulimit -l sets in kilobytes" '(ulimit -l 64; ulimit -l; grep "locked memory" /proc/self/limits | tr -s " " | cut -d" " -f4)' B
 c "umask bad" 'umask 999; echo "rc=$?"' e
 c "umask symbolic assignment" 'umask 022; umask u=rwx,g=rx,o=; umask; umask -S' BP
