@@ -37,6 +37,22 @@ run_cmp "--all=x"           --all=x
 run_cmp "--k ambiguous"     --kernel
 run_cmp "--kernel-n"        --kernel-n
 run_full "full disk" -a
+# -A is newer than the reference (coreutils 9.12): each labeled line holds
+# what the single option prints.
+want="Kernel name: $(ours -s)
+Node name: $(ours -n)
+Kernel release: $(ours -r)
+Kernel version: $(ours -v)
+Machine: $(ours -m)
+Processor: $(ours -p)
+Hardware platform: $(ours -i)
+Operating system: $(ours -o)"
+for o in -A --all-labeled "-a -A" -As; do
+    if [ "$(ours $o)" = "$want" ]; then PASS=$((PASS + 1)); echo "PASS uname $o"
+    else FAIL=$((FAIL + 1)); echo "FAIL uname $o"; fi
+done
+if [ "$(ours -A -a)" = "$(ours -a)" ]; then PASS=$((PASS + 1)); echo "PASS uname -A -a is -a"
+else FAIL=$((FAIL + 1)); echo "FAIL uname -A -a is -a"; fi
 run_cmp "--sysname"  --sysname
 run_cmp "--release"  --release
 run_cmp "--sys --rel" --sys --rel

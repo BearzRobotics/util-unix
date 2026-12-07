@@ -8,10 +8,11 @@ const Io = std.Io;
 const uu = @import("util_unix");
 const cli = @import("../cli.zig");
 
-const Option = enum { all, kernel_name, nodename, kernel_release, kernel_version, machine, processor, hardware_platform, operating_system, json, help, version };
+const Option = enum { all, all_labeled, kernel_name, nodename, kernel_release, kernel_version, machine, processor, hardware_platform, operating_system, json, help, version };
 // "sysname" and "release" are obsolete names GNU still takes and does not list
 const long_options = [_]cli.Long(Option){
     .{ .name = "all", .tag = .all },
+    .{ .name = "all-labeled", .tag = .all_labeled },
     .{ .name = "kernel-name", .tag = .kernel_name },
     .{ .name = "nodename", .tag = .nodename },
     .{ .name = "kernel-release", .tag = .kernel_release },
@@ -31,6 +32,7 @@ pub fn main(ctx: cli.Context) u8 {
     var want: uu.uname.Fields = .{};
     var only_operands = false;
     var as_json = false;
+    var labeled = false;
     var i: usize = 0;
     while (i < ctx.args.len) : (i += 1) {
         const a: []const u8 = ctx.args[i];
@@ -52,7 +54,14 @@ pub fn main(ctx: cli.Context) u8 {
                 },
             };
             switch (option.tag) {
-                .all => want = .all,
+                .all => {
+                    want = .all;
+                    labeled = false;
+                },
+                .all_labeled => {
+                    want = .all;
+                    labeled = true;
+                },
                 .kernel_name => want.kernel_name = true,
                 .nodename => want.nodename = true,
                 .kernel_release => want.kernel_release = true,
@@ -68,7 +77,14 @@ pub fn main(ctx: cli.Context) u8 {
             continue;
         }
         for (a[1..]) |c| switch (c) {
-            'a' => want = .all,
+            'a' => {
+                want = .all;
+                labeled = false;
+            },
+            'A' => {
+                want = .all;
+                labeled = true;
+            },
             's' => want.kernel_name = true,
             'n' => want.nodename = true,
             'r' => want.kernel_release = true,
@@ -92,6 +108,8 @@ pub fn main(ctx: cli.Context) u8 {
     var stdout = Io.File.stdout().writerStreaming(ctx.io, &buf);
     if (as_json) {
         uu.uname.writeJson(&info, want, &stdout.interface) catch return cli.outputFailed(ctx, &stdout, 1);
+    } else if (labeled) {
+        uu.uname.writeLabeled(&info, want, &stdout.interface) catch return cli.outputFailed(ctx, &stdout, 1);
     } else {
         uu.uname.write(&info, want, &stdout.interface) catch return cli.outputFailed(ctx, &stdout, 1);
     }
@@ -103,6 +121,8 @@ const help_text = "Usage: uname [OPTION]...\n" ++
     "Print certain system information.  With no OPTION, same as -s.\n\n" ++
     "  -a, --all                print all information, in the following order,\n" ++
     "                             except omit -p and -i if unknown:\n" ++
+    "  -A, --all-labeled        print all information, one labeled field per line,\n" ++
+    "                             except omit -p and -i if unknown\n" ++
     "  -s, --kernel-name        print the kernel name\n" ++
     "  -n, --nodename           print the network node hostname\n" ++
     "  -r, --kernel-release     print the kernel release\n" ++

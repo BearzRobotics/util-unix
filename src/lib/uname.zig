@@ -69,6 +69,25 @@ pub fn write(info: *const proc.Uname, fields: Fields, w: *Io.Writer) Io.Writer.E
     try w.writeByte('\n');
 }
 
+/// Write the selected fields one to a line, each with its name (-A, as GNU
+/// coreutils 9.12 labels them).
+pub fn writeLabeled(info: *const proc.Uname, fields: Fields, w: *Io.Writer) Io.Writer.Error!void {
+    const os_name: []const u8 = if (@import("builtin").os.tag == .linux) "GNU/Linux" else info.sysname();
+    const items = [_]struct { on: bool, label: []const u8, text: []const u8 }{
+        .{ .on = fields.kernel_name, .label = "Kernel name", .text = info.sysname() },
+        .{ .on = fields.nodename, .label = "Node name", .text = info.nodename() },
+        .{ .on = fields.kernel_release, .label = "Kernel release", .text = info.release() },
+        .{ .on = fields.kernel_version, .label = "Kernel version", .text = info.version() },
+        .{ .on = fields.machine, .label = "Machine", .text = info.machine() },
+        .{ .on = fields.processor, .label = "Processor", .text = info.machine() },
+        .{ .on = fields.hardware_platform, .label = "Hardware platform", .text = info.machine() },
+        .{ .on = fields.operating_system, .label = "Operating system", .text = os_name },
+    };
+    for (items) |item| {
+        if (item.on) try w.print("{s}: {s}\n", .{ item.label, item.text });
+    }
+}
+
 /// Write the selected fields as one JSON object and a newline. Unlike `write`,
 /// selecting nothing selects every field (decision 0007).
 pub fn writeJson(info: *const proc.Uname, fields: Fields, w: *Io.Writer) Io.Writer.Error!void {

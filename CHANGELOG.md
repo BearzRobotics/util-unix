@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `uname -A`/`--all-labeled`, as in coreutils 9.12.
+- `hostname -I` and `-A` (`-A` from `/etc/hosts` only).
+
 ## 0.5.0
 
 A hardening release: an audit of 0.4.0 reported 250 problems, most of them in `sh` and in the

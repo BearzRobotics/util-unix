@@ -20,7 +20,7 @@ Status: implemented; 34 differential cases pass against GNU uname 9.7 in individ
 
 ## Supported
 
-All options of GNU uname 9.7 on Linux. Differential-tested: every short and long option, combinations, `-a`, operand and unknown-option errors, ambiguous abbreviations.
+All options of GNU uname 9.7 on Linux, and `-A`/`--all-labeled` of 9.12 (written from its source; the reference here cannot compare it). Differential-tested: every short and long option, combinations, `-a`, operand and unknown-option errors, ambiguous abbreviations.
 
 ## Deliberate deviations and gaps
 

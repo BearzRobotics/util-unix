@@ -14,6 +14,8 @@ Prints selected fields of uname(2), always in the order kernel name, node name, 
 
 **-a**, **--all**: all fields.
 
+**-A**, **--all-labeled**: all fields, one to a line, each after its name ("Kernel name: Linux"), as GNU 9.12 does. The later of **-a** and **-A** decides the form.
+
 **-s**, **--kernel-name**; **-n**, **--nodename**; **-r**, **--kernel-release**; **-v**, **--kernel-version**; **-m**, **--machine**; **-p**, **--processor**; **-i**, **--hardware-platform**; **-o**, **--operating-system**.
 
 **--json**: print the selected fields as one JSON object (not in GNU). With no field option, every field is included; with field options, only those. Keys: kernel_name, nodename, kernel_release, kernel_version, machine, processor, hardware_platform, operating_system.
@@ -26,7 +28,7 @@ None; an operand is an error.
 
 # OUTPUT
 
-One line on standard output.
+One line on standard output; with **-A**, one a field.
 
 # EXIT STATUS
 
