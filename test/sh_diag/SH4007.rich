@@ -1,0 +1,6 @@
+sh: -c:1:7: error[SH4007]: recursion too deep
+  |
+1 | f() { f; }; f
+  |       ^
+help: check that the recursion ends; `ulimit -s` before the shell starts allows more
+rc=2

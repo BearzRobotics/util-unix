@@ -252,6 +252,7 @@ Catalog (what each code means, an example that triggers it, and the dash message
 | SH4004 | cannot_open_script | 127 | `sh nosuch.sh` | `cannot open nosuch.sh: No such file` |
 | SH4005 | errexit_exit | - | `set -e ; false ; echo unreachable` | `(none: dash exits silently)` |
 | SH4006 | stopped_jobs | 1 | `(interactive) sleep 9 ^Z; exit` | `You have stopped jobs.` |
+| SH4007 | too_deep | 2 | `f() { f; }; f` | `Maximum function recursion depth (1000) reached` |
 | SH5001 | illegal_option | 2 | `set -Z` | `set: Illegal option -Z` |
 | SH5002 | cannot_shift | 2 | `set -- a; shift 2` | `shift: can't shift that many` |
 | SH5003 | cannot_cd | 2 | `cd /nonexistent` | `cd: can't cd to /nonexistent` |

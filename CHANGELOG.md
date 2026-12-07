@@ -6,6 +6,9 @@
   loaded policy).
 - `sh`: `ulimit` knows every limit dash, bash and busybox name (`-e -i -l -p
   -q -r -u -w -x -R` are new).
+- `sh` stops with an error (SH4007) when functions, `eval` or `.` recurse
+  too deeply, instead of crashing. dash stops at 1000 calls; here the limit
+  is what the stack allows.
 - `stty` sets any baud rate (`stty 250000`), not only the standard ones.
 - `uname -A`/`--all-labeled`, as in coreutils 9.12.
 - `hostname -I` and `-A` (`-A` from `/etc/hosts` only).

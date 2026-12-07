@@ -1,0 +1,2 @@
+{"code":"SH4007","kind":"too_deep","severity":"error","file":"-c","line":1,"column":7,"end":8,"message":"recursion too deep","help":"check that the recursion ends; `ulimit -s` before the shell starts allows more","token":"","expected":"","posix":"recursion too deep","shellcheck":null}
+rc=2

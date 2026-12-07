@@ -24,6 +24,7 @@ SH4001	nosuchcommand
 SH4002	echo 'echo hi' > notexec; chmod 644 notexec; ./notexec
 SH4003	(ulimit -n 3; : | :)
 SH4005	set -e\nfalse\necho unreachable
+SH4007	f() { f; }; f
 SH5001	set -Z
 SH5002	set -- a; shift 2
 SH5003	cd /nonexistent

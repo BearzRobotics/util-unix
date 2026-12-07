@@ -38,6 +38,7 @@ Every message of sh has a stable code `SHxxxx`. This file is generated from `src
 | SH4004 | cannot_open_script | 127 | The script file named on the command line cannot be opened |
 | SH4005 | errexit_exit | 0 | `set -e` ended the shell after a failing command (note, rich and json styles only) |
 | SH4006 | stopped_jobs | 1 | `exit` was refused because jobs are stopped |
+| SH4007 | too_deep | 2 | Functions, `eval` or `.` are nested deeper than the stack allows |
 | SH5001 | illegal_option | 2 | A builtin was given an option it does not have |
 | SH5002 | cannot_shift | 2 | `shift` was asked to drop more parameters than exist |
 | SH5003 | cannot_cd | 2 | `cd` could not change directory |
@@ -500,6 +501,20 @@ Good:
     (interactive) sleep 9 ^Z; exit; exit
 
 dash says: `You have stopped jobs.`
+
+## SH4007 too_deep
+
+Each nested function call, `eval` and `.` uses stack. The shell stops here, before it would be killed by a segmentation fault; a non-interactive shell exits.
+
+Bad:
+
+    f() { f; }; f
+
+Good:
+
+    f() { [ $1 -gt 0 ] && f $(($1-1)); }; f 100
+
+dash says: `Maximum function recursion depth (1000) reached`
 
 ## SH5001 illegal_option
 

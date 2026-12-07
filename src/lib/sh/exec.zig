@@ -48,6 +48,8 @@ pub fn aliasLookup(sh: *Shell) parser.AliasLookup {
 
 /// Parse and execute `src` one complete command at a time.
 pub fn runSource(sh: *Shell, src_in: []const u8, o: RunOpts) error{OutOfMemory}!u8 {
+    if (!sh.enter()) return 2;
+    defer sh.leave();
     const unit = try shell.Unit.create(sh.gpa);
     defer unit.release();
     const outer_unit = sh.cur_unit;
@@ -1557,6 +1559,8 @@ pub fn restoreVar(sh: *Shell, sv: shell.Saved) void {
 }
 
 pub fn callFunction(sh: *Shell, f: shell.Func, args: []const []const u8) u8 {
+    if (!sh.enter()) return 2;
+    defer sh.leave();
     const gpa = sh.gpa;
     // held while it runs, whatever it does to its own definition
     const unit = if (f.unit) |u| u.retain() else null;

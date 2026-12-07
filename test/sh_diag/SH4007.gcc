@@ -1,0 +1,2 @@
+-c:1:7: error: recursion too deep [SH4007]
+rc=2

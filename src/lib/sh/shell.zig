@@ -226,6 +226,10 @@ pub const Shell = struct {
     flow_count: u32 = 1,
     loop_depth: u32 = 0,
     func_depth: u32 = 0,
+    /// How many calls, `eval`s and `.`s are running, and the stack address
+    /// below which another is refused.
+    nesting: u32 = 0,
+    stack_floor: usize = 0,
     /// Index into `locals` where the running function's `local` entries start.
     locals_base: usize = 0,
     source_depth: u32 = 0,
@@ -673,6 +677,35 @@ pub const Shell = struct {
 
     /// Parse and run `src`; returns the exit status of the last command.
     /// A syntax error is reported as a diagnostic and gives status 2.
+    /// Note how far the stack may grow from here. Done at the outermost level
+    /// each time, as a library caller may use another thread.
+    fn measureStack(self: *Shell) void {
+        const limit = sys.getrlimit(3) catch return;
+        const size: usize = @intCast(@min(limit.soft, 1 << 30));
+        // Left over for what one level may still need, and for the
+        // arguments and environment above the first frame.
+        const spare = @min(size / 4, 1 << 20);
+        self.stack_floor = @frameAddress() -| (size - spare);
+    }
+
+    /// One level further in; `leave` undoes it. False when nesting has used
+    /// the stack up: that is reported, and the shell is to exit.
+    pub fn enter(self: *Shell) bool {
+        if (self.nesting == 0) self.measureStack();
+        if (@frameAddress() >= self.stack_floor) {
+            self.nesting += 1;
+            return true;
+        }
+        self.diagKind(.too_deep, "recursion too deep", "recursion too deep");
+        self.status = 2;
+        self.flow = .exit_shell;
+        return false;
+    }
+
+    pub fn leave(self: *Shell) void {
+        self.nesting -= 1;
+    }
+
     pub fn runString(self: *Shell, src: []const u8) RunError!u8 {
         return exec.runSource(self, src, .{});
     }
