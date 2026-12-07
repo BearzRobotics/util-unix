@@ -10,14 +10,14 @@ Status: implemented; 38 differential cases pass against `hostname` 3.25 (Debian)
 
 ## Supported
 
-Display the host name; set it from an operand or `-F FILE` (first line that is neither blank nor a `#` comment); `-b`/`--boot` (use `/etc/hostname`, else `localhost`, when the name is empty or `(none)`); `-s`/`--short`; `-y`/`--yp`/`--nis` (the kernel's NIS domain name); `-f`/`--fqdn`/`--long`, `-d`/`--domain`, `-a`/`--alias` and `-i`/`--ip-address` completed from `/etc/hosts`; `-V`, `-h`/`--help`. The last display option on the line wins.
+Display the host name; set it from an operand or `-F FILE` (first line that is neither blank nor a `#` comment); `-b`/`--boot` (use `/etc/hostname`, else `localhost`, when the name is empty or `(none)`); `-s`/`--short`; `-y`/`--yp`/`--nis` (the kernel's NIS domain name); `-f`/`--fqdn`/`--long`, `-d`/`--domain`, `-a`/`--alias` and `-i`/`--ip-address` completed from `/etc/hosts`; `-I` (interface addresses, read over rtnetlink) and `-A` (their names in `/etc/hosts`); `-V`, `-h`/`--help`. The last display option on the line wins.
 
 The refusals are compared too: setting without privilege ("you must be root to change the host name"), an over-long name, a missing `-F` file, and the usage errors (usage text on standard output with status 255 for bad options, on standard error for a wrong mix of operands and options, as the reference does).
 
 ## Deliberate deviations and gaps
 
 1. **No DNS, no NSS.** `-f`, `-d`, `-a` and `-i` read `/etc/hosts` only (decision 0004's boundary). A name that is not in the file gives "Name or service not known" and status 1; `hostname` would ask the resolver.
-2. **`-A` and `-I` are not supported** (they list the machine's interface addresses); they fail with a message and status 1.
+2. **`-A` names addresses from `/etc/hosts` only** (the boundary of 1), so it often prints less than `hostname`, which asks the resolver.
 3. **Not installed under the other names** (`domainname`, `ypdomainname`, `nisdomainname`, `dnsdomainname`); the multicall binary dispatches by the names in `commands.zig` only. A link by one of these names to the `hostname` program shows the NIS domain (`-y`), or for `dnsdomainname` the DNS domain (`-d`). Unlike hostname 3.25 it sets nothing: setting the NIS domain is not implemented, and the request must not change the host name. The help text is the reference's, so it still lists setting a NIS domain.
 4. **Setting the name was not exercised as root** in the differential suite (the suite never changes the host name). The code path is `sethostname(2)`; an unprivileged run shows the kernel's refusal.
 5. **`--version`** prints `hostname (util-unix) VERSION`.

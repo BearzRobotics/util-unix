@@ -79,5 +79,11 @@ for n in domainname nisdomainname ypdomainname dnsdomainname; do
     case "$x" in *"sets nothing"*) PASS=$((PASS + 1)); echo "PASS run as $n sets nothing" ;;
     *) FAIL=$((FAIL + 1)); echo "FAIL run as $n sets nothing: $x" ;; esac
 done
+run_cmp "-I"                  -I
+run_cmp "--all-ip-addresses"  --all-ip-addresses
+# -A asks the resolver in the reference and /etc/hosts here: only the shape.
+x=$("$BIN_DIR/hostname" -A); st=$?
+case "$st:$x" in 0:|0:*" ") PASS=$((PASS + 1)); echo "PASS -A" ;;
+*) FAIL=$((FAIL + 1)); echo "FAIL -A: $st $x" ;; esac
 
 print_summary

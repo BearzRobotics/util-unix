@@ -6,7 +6,7 @@ hostname - show or set the system host name
 
     hostname [-b] [NAME | -F FILE]
 
-    hostname [-a | -d | -f | -i | -s | -y]
+    hostname [-a | -A | -d | -f | -i | -I | -s | -y]
 
 # DESCRIPTION
 
@@ -32,7 +32,9 @@ With no operand prints the host name. With a NAME, or the first non-comment line
 
 **-V**, **--version**, **-h**, **--help**: print and exit. (**-h** prints the usage and exits 255, as the reference does.)
 
-**-A**, **-I**: not supported.
+**-I**, **--all-ip-addresses**: every address of the interfaces that are up, other than the loopback and IPv6 link-local ones, each followed by a space.
+
+**-A**, **--all-fqdns**: the /etc/hosts names of those addresses. Addresses the file does not name are left out; the DNS is not asked.
 
 # EXIT STATUS
 

@@ -130,6 +130,19 @@ pub fn lookup(gpa: Allocator, text: []const u8, name: []const u8) Allocator.Erro
     return m;
 }
 
+/// The first name of the first line of `text`, a hosts(5) file, whose address
+/// is `address` as written.
+pub fn nameOf(text: []const u8, address: []const u8) ?[]const u8 {
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |raw| {
+        var fields = std.mem.tokenizeAny(u8, if (std.mem.indexOfScalar(u8, raw, '#')) |h| raw[0..h] else raw, " \t\r");
+        const addr = fields.next() orelse continue;
+        if (!std.ascii.eqlIgnoreCase(addr, address)) continue;
+        return fields.next() orelse continue;
+    }
+    return null;
+}
+
 fn isIpv4(text: []const u8) bool {
     var parts: usize = 0;
     var it = std.mem.splitScalar(u8, text, '.');
@@ -169,4 +182,6 @@ test "hosts lookup finds the canonical name, aliases and addresses" {
     try std.testing.expectEqualStrings("127.0.1.1", m.addresses[0]);
     try std.testing.expectEqualStrings("10.0.0.5", m.addresses[1]);
     try std.testing.expect(try lookup(std.testing.allocator, text, "nobody") == null);
+    try std.testing.expectEqualStrings("box.example.org", nameOf(text, "127.0.1.1").?);
+    try std.testing.expect(nameOf(text, "10.0.0.6") == null);
 }

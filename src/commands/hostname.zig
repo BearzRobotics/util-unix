@@ -5,8 +5,8 @@
 //! this follows; gethostname(2), sethostname(2). Exit status 0, 1 on failure,
 //! 255 for usage errors (the reference's values).
 //!
-//! Not supported: -A and -I (they enumerate network interfaces); names that
-//! are not in /etc/hosts are not resolved through DNS or NSS.
+//! Names that are not in /etc/hosts are not resolved through DNS or NSS, so
+//! -A lists only the addresses that file names.
 
 const std = @import("std");
 const Io = std.Io;
@@ -227,8 +227,24 @@ fn display(ctx: cli.Context, show: Show, node: []const u8, nis: []const u8) u8 {
             out.print("{s}\n", .{nis}) catch return cli.outputFailed(ctx, &w, 1);
         },
         .all_fqdns, .all_ips => {
-            cli.warn(ctx, "{s} is not supported (it needs the network interface list)", .{if (show == .all_ips) "-I" else "-A"});
-            return 1;
+            const all = uu.netaddr.list(ctx.gpa) catch |e| {
+                if (e == error.OutOfMemory) return cli.oom(ctx, 1);
+                cli.warn(ctx, "cannot list the network addresses: {s}", .{cli.errText(e)});
+                return 1;
+            };
+            defer ctx.gpa.free(all);
+            const hosts: []const u8 = if (show == .all_ips) "" else Io.Dir.cwd().readFileAlloc(ctx.io, "/etc/hosts", ctx.gpa, .limited(8 << 20)) catch "";
+            defer if (hosts.len > 0) ctx.gpa.free(hosts);
+            for (all) |a| {
+                // As hostname 3.25: not the loopback, nor addresses good only
+                // on one link, nor interfaces that are down.
+                if (a.loopback() or !a.up() or a.linkLocal()) continue;
+                var text: [64]u8 = undefined;
+                const address = std.fmt.bufPrint(&text, "{f}", .{a}) catch continue;
+                const item = if (show == .all_ips) address else hn.nameOf(hosts, address) orelse continue;
+                out.print("{s} ", .{item}) catch return cli.outputFailed(ctx, &w, 1);
+            }
+            out.writeByte('\n') catch return cli.outputFailed(ctx, &w, 1);
         },
         .alias, .domain, .fqdn, .ip => {
             const hosts = Io.Dir.cwd().readFileAlloc(ctx.io, "/etc/hosts", ctx.gpa, .limited(8 << 20)) catch |e| switch (e) {
