@@ -4,6 +4,7 @@
 
 - `id -Z` and `runcon -c` work on SELinux systems (not yet run against a
   loaded policy).
+- `stty` sets any baud rate (`stty 250000`), not only the standard ones.
 - `uname -A`/`--all-labeled`, as in coreutils 9.12.
 - `hostname -I` and `-A` (`-A` from `/etc/hosts` only).
 

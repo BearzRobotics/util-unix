@@ -176,8 +176,8 @@ else:
     case("ispeed", ["ispeed", "9600"], [], ["speed"], ["-a"], ["-g"])
     case("ospeed", ["ospeed", "19200"], [], ["speed"], ["-a"], ["-g"])
 case("ispeed then both", ["ispeed", "9600"], ["19200"], ["-a"])
-case("bad speed", ["12345"])
-case("bad ispeed", ["ispeed", "12345"])
+case("bad speed", ["99999999999"])
+case("bad ispeed", ["ispeed", "1e5"])
 case("ispeed without value", ["ispeed"])
 case("ospeed without value", ["ospeed"])
 
@@ -297,6 +297,28 @@ case("-a on a 50 column terminal without COLUMNS", ["-a"], cols=50)
 
 # Combination of everything non-default.
 case("kitchen sink", ["-ignbrk", "ignbrk", "ixoff", "ixany", "iuclc", "olcuc", "ocrnl", "xcase", "tostop", "echoprt", "-echoctl", "-echoke", "flusho", "extproc", "nl1", "cr3", "tab3", "bs1", "vt1", "ff1", "noflsh", "echonl", "-icrnl", "-onlcr", "-opost", "hupcl", "clocal", "crtscts", "cmspar", "cstopb", "parodd"], [], ["-a"], ["-g"])
+
+# Rates without a Bxxx constant are newer than the reference: check ourselves.
+def own(desc, steps, want):
+    global passed, failed
+    m, s = pty.openpty()
+    got = ""
+    for step in steps:
+        p = subprocess.run(OURS + step, stdin=s, capture_output=True, env={"LC_ALL": "C"})
+        got += p.stdout.decode() + p.stderr.decode()
+    os.close(m); os.close(s)
+    if got == want:
+        passed += 1
+        print("PASS " + desc)
+    else:
+        failed += 1
+        print("FAIL %s: %r" % (desc, got))
+
+own("any rate", [["12345"], ["speed"]], "12345\n")
+own("separate rates", [["ospeed", "250000", "ispeed", "1234"], ["speed"]], "1234 250000\n")
+own("a fraction rounds", [["12345.6"], ["speed"]], "12346\n")
+own("back to a constant", [["12345"], ["9600"], ["speed"]], "9600\n")
+own("other settings keep the rate", [["12345"], ["-echo"], ["raw"], ["speed"]], "12345\n")
 
 print("\n======================================")
 print(" stty: %d/%d passed" % (passed, passed + failed))

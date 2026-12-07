@@ -75,7 +75,7 @@ See docs/compatibility/stty.md. Decision 0006 records why this command is here.
 
 # LIMITATIONS
 
-Arbitrary baud rates are not available; a device named with -F is opened blocking; not tested on a real serial line.
+A speed may be any number of baud (a fraction is rounded). **-g** does not record the number of a rate that has no standard constant. A device named with -F is opened blocking; not tested on a real serial line.
 
 # PERFORMANCE
 

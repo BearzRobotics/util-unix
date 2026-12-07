@@ -213,16 +213,16 @@ fn applySettings(ctx: cli.Context, ops: []const Op, name: []const u8, fd: i32, t
             term.cc[c.index] = c.value;
             need_set = true;
         },
-        .ispeed => |code| {
-            st.setInputSpeed(term, code);
+        .ispeed => |speed| {
+            st.setInput(term, speed);
             need_set = true;
         },
-        .ospeed => |code| {
-            st.setOutputSpeed(term, code);
+        .ospeed => |speed| {
+            st.setOutput(term, speed);
             need_set = true;
         },
-        .baud => |code| {
-            st.setSpeed(term, code);
+        .baud => |speed| {
+            st.setBoth(term, speed);
             need_set = true;
         },
         .line => |n| {
@@ -264,9 +264,9 @@ fn applySettings(ctx: cli.Context, ops: []const Op, name: []const u8, fd: i32, t
 const Op = union(enum) {
     mode: struct { mode: *const st.Mode, reversed: bool },
     char: struct { index: u8, value: u8 },
-    ispeed: u32,
-    ospeed: u32,
-    baud: u32,
+    ispeed: st.Speed,
+    ospeed: st.Speed,
+    baud: st.Speed,
     line: u8,
     min: u8,
     time: u8,
@@ -307,11 +307,11 @@ fn parseSettings(ctx: cli.Context, items: []const []const u8, ops: *std.ArrayLis
             if (eql(u8, arg, "ispeed") or eql(u8, arg, "ospeed")) {
                 if (k + 1 >= items.len) return missingArgument(ctx, arg);
                 k += 1;
-                const code = st.speedCode(items[k]) orelse {
+                const speed = st.parseSpeed(items[k]) orelse {
                     cli.warn(ctx, "invalid {s} {f}\nTry '{s} --help' for more information.", .{ arg, cli.quoteC(items[k]), ctx.name });
                     return false;
                 };
-                break :op if (eql(u8, arg, "ispeed")) .{ .ispeed = code } else .{ .ospeed = code };
+                break :op if (eql(u8, arg, "ispeed")) .{ .ispeed = speed } else .{ .ospeed = speed };
             }
             if (eql(u8, arg, "line")) {
                 if (k + 1 >= items.len) return missingArgument(ctx, arg);
@@ -347,7 +347,7 @@ fn parseSettings(ctx: cli.Context, items: []const []const u8, ops: *std.ArrayLis
             if (eql(u8, arg, "size")) break :op .size;
             if (eql(u8, arg, "speed")) break :op .speed;
             if (st.looksLikeSave(arg)) break :op .{ .restore = arg };
-            if (st.speedCode(arg)) |code| break :op .{ .baud = code };
+            if (st.parseSpeed(arg)) |speed| break :op .{ .baud = speed };
             return invalidArgument(ctx, raw);
         };
         ops.append(ctx.gpa, op) catch {

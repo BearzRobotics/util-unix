@@ -12,9 +12,9 @@
 //! Platform: Linux on architectures that share the generic termios layout
 //! (x86, arm, arm64, riscv, s390x, loongarch). The ioctl numbers and flag values
 //! below are those of `asm-generic/termbits.h`; mips, powerpc, sparc, alpha and
-//! parisc differ and are reported as unsupported. Only the classic `TCGETS`
-//! structure is used, so speeds are limited to the Bxxx constants (up to
-//! 4000000 baud) and arbitrary baud rates (BOTHER) are not available.
+//! parisc differ and are reported as unsupported. The classic `TCGETS` calls
+//! are used for the Bxxx speeds; a rate that has no such constant needs
+//! `TCGETS2`/`TCSETS2` and its BOTHER code.
 //!
 //! The library does the ioctl calls itself (std.Io has no termios API; see
 //! docs/decisions/0006-unix-commands-beyond-util-linux-and-raw-ioctl.md). It
@@ -45,6 +45,10 @@ pub const Termios = extern struct {
     lflag: u32 = 0,
     line: u8 = 0,
     cc: [nccs]u8 = @splat(0),
+    /// Baud rates, only for the directions whose speed code is `BOTHER`. With
+    /// them this is the kernel's struct termios2.
+    ispeed: u32 = 0,
+    ospeed: u32 = 0,
 };
 
 pub const WinSize = extern struct { rows: u16 = 0, cols: u16 = 0, xpixel: u16 = 0, ypixel: u16 = 0 };
@@ -53,6 +57,11 @@ pub const TCGETS = 0x5401;
 pub const TCSETS = 0x5402;
 pub const TCSETSW = 0x5403;
 const TCSETSF = 0x5404;
+// _IOR/_IOW('T', 0x2A..0x2D, struct termios2) of asm-generic/ioctls.h.
+const TCGETS2 = 0x802c542a;
+const TCSETS2 = 0x402c542b;
+const TCSETSW2 = 0x402c542c;
+const TCSETSF2 = 0x402c542d;
 pub const TIOCGWINSZ = 0x5413;
 const TIOCSWINSZ = 0x5414;
 
@@ -83,17 +92,23 @@ fn ioctl(fd: i32, request: u32, arg: usize) IoctlError!void {
 pub fn getTermios(fd: i32) IoctlError!Termios {
     var t: Termios = .{};
     try ioctl(fd, TCGETS, @intFromPtr(&t));
-    if (t.cflag & CIBAUD == 0) t.cflag |= (t.cflag & CBAUD) << IBSHIFT;
+    // The classic call does not say what rate BOTHER stands for.
+    if (otherSpeed(t)) try ioctl(fd, TCGETS2, @intFromPtr(&t));
+    if (t.cflag & CIBAUD == 0) {
+        t.cflag |= (t.cflag & CBAUD) << IBSHIFT;
+        if (t.cflag & CBAUD == BOTHER) t.ispeed = t.ospeed;
+    }
     return t;
 }
 
 pub const SetWhen = enum { now, drain, flush };
 
 pub fn setTermios(fd: i32, t: *const Termios, when: SetWhen) IoctlError!void {
+    const other = otherSpeed(t.*);
     const req: u32 = switch (when) {
-        .now => TCSETS,
-        .drain => TCSETSW,
-        .flush => TCSETSF,
+        .now => if (other) TCSETS2 else TCSETS,
+        .drain => if (other) TCSETSW2 else TCSETSW,
+        .flush => if (other) TCSETSF2 else TCSETSF,
     };
     try ioctl(fd, req, @intFromPtr(t));
 }
@@ -155,6 +170,12 @@ const FF1 = 0o100000;
 pub const CBAUD = 0o010017;
 pub const IBSHIFT = 16;
 const CIBAUD: u32 = 0o10017 << IBSHIFT;
+/// The speed code of a rate given as a number.
+pub const BOTHER = 0o010000;
+
+fn otherSpeed(t: Termios) bool {
+    return t.cflag & CBAUD == BOTHER or (t.cflag & CIBAUD) >> IBSHIFT == BOTHER;
+}
 const CSIZE = 0o000060;
 const CS5 = 0;
 const CS6 = 0o000020;
@@ -361,12 +382,79 @@ pub fn speedCode(text: []const u8) ?u32 {
     return null;
 }
 
+/// A speed to set: a Bxxx code, or `BOTHER` with the rate.
+pub const Speed = struct { code: u32, baud: u32 };
+
+/// Any baud rate given as text. A fraction is rounded to the nearest whole
+/// rate, halves to even ("134.5" is 134), as GNU stty does since 9.8.
+pub fn parseSpeed(text: []const u8) ?Speed {
+    if (speedCode(text)) |code| return .{ .code = code, .baud = speedBaud(code) };
+    if (text.len == 0 or !std.ascii.isDigit(text[0])) return null;
+    const dot = std.mem.indexOfScalar(u8, text, '.') orelse text.len;
+    var n: u64 = num.parseInt(u32, text[0..dot], 10) catch return null;
+    if (dot + 1 < text.len) {
+        const fraction = text[dot + 1 ..];
+        for (fraction) |c| if (!std.ascii.isDigit(c)) return null;
+        if (fraction[0] > '5') {
+            n += 1;
+        } else if (fraction[0] == '5') {
+            const beyond = for (fraction[1..]) |c| {
+                if (c != '0') break true;
+            } else false;
+            n += if (beyond) 1 else n & 1;
+        }
+    }
+    const baud = std.math.cast(u32, n) orelse return null;
+    for (speed_table) |s| if (s.baud == baud) return .{ .code = s.code, .baud = baud };
+    return .{ .code = BOTHER, .baud = baud };
+}
+
+test "rates with and without a constant" {
+    const t = std.testing;
+    try t.expectEqual(Speed{ .code = 0o15, .baud = 9600 }, parseSpeed("9600").?);
+    try t.expectEqual(Speed{ .code = 0o4, .baud = 134 }, parseSpeed("134.5").?);
+    try t.expectEqual(Speed{ .code = BOTHER, .baud = 250000 }, parseSpeed("250000").?);
+    try t.expectEqual(Speed{ .code = BOTHER, .baud = 12346 }, parseSpeed("12345.6").?);
+    try t.expectEqual(Speed{ .code = 0o15, .baud = 9600 }, parseSpeed("9600.2").?);
+    for ([_][]const u8{ "", "-1", "+9600", "96_00", "1e5", "0x10", "99999999999", "12a", "1.2.3" }) |bad| try t.expect(parseSpeed(bad) == null);
+    var tio: Termios = .{};
+    setBoth(&tio, parseSpeed("12345").?);
+    try t.expectEqual(@as(u32, 12345), outputSpeed(tio));
+    try t.expectEqual(@as(u32, 12345), inputSpeed(tio));
+    // A saved state does not carry the rate: restored where there is none to
+    // keep, the speed stays as it was.
+    var buf: [256]u8 = undefined;
+    var w: Io.Writer = .fixed(&buf);
+    try writeSave(&w, tio);
+    var other: Termios = .{};
+    setSpeed(&other, 0o15);
+    const back = parseSave(other, std.mem.trimEnd(u8, w.buffered(), "\n")).?;
+    try t.expectEqual(@as(u32, 9600), outputSpeed(back));
+    try t.expectEqual(@as(u32, 12345), outputSpeed(parseSave(tio, std.mem.trimEnd(u8, w.buffered(), "\n")).?));
+}
+
+pub fn setInput(t: *Termios, s: Speed) void {
+    setInputSpeed(t, s.code);
+    t.ispeed = if (s.code == BOTHER) s.baud else 0;
+}
+
+pub fn setOutput(t: *Termios, s: Speed) void {
+    setOutputSpeed(t, s.code);
+    t.ospeed = if (s.code == BOTHER) s.baud else 0;
+}
+
+pub fn setBoth(t: *Termios, s: Speed) void {
+    setOutput(t, s);
+    setInput(t, s);
+}
+
 pub fn speedBaud(code: u32) u32 {
     for (speed_table) |s| if (s.code == code) return s.baud;
     return 0;
 }
 
 pub fn outputSpeed(t: Termios) u32 {
+    if (t.cflag & CBAUD == BOTHER) return t.ospeed;
     return speedBaud(t.cflag & CBAUD);
 }
 
@@ -374,6 +462,7 @@ pub fn outputSpeed(t: Termios) u32 {
 /// output speed.
 pub fn inputSpeed(t: Termios) u32 {
     const code = (t.cflag & CIBAUD) >> IBSHIFT;
+    if (code == BOTHER) return t.ispeed;
     return if (code == 0) outputSpeed(t) else speedBaud(code);
 }
 
@@ -822,6 +911,8 @@ pub fn parseSave(base: Termios, text: []const u8) ?Termios {
         if (i < nccs) t.cc[i] = @intCast(v);
     }
     if (it.next() != null) return null;
+    if (t.cflag & CBAUD == BOTHER and t.ospeed == 0) t.cflag = (t.cflag & ~@as(u32, CBAUD)) | (base.cflag & CBAUD);
+    if ((t.cflag & CIBAUD) >> IBSHIFT == BOTHER and t.ispeed == 0) t.cflag = (t.cflag & ~CIBAUD) | (base.cflag & CIBAUD);
     return t;
 }
 
@@ -834,7 +925,8 @@ pub fn looksLikeSave(text: []const u8) bool {
 /// parity).
 pub fn sameSettings(want: Termios, got: Termios) bool {
     return want.iflag == got.iflag and want.oflag == got.oflag and want.lflag == got.lflag and
-        want.cflag == got.cflag and want.line == got.line and std.mem.eql(u8, &want.cc, &got.cc);
+        want.cflag == got.cflag and want.line == got.line and std.mem.eql(u8, &want.cc, &got.cc) and
+        inputSpeed(want) == inputSpeed(got) and outputSpeed(want) == outputSpeed(got);
 }
 
 pub const min_index = VMIN;
