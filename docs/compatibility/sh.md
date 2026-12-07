@@ -49,7 +49,7 @@ Lexer and parser for the complete POSIX grammar (incremental, one complete comma
 ## Known deviations and gaps
 
 1. **Interactive use** (milestone 2) is implemented; its own limits are listed under "Interactive use (milestone 2)" above.
-2. **Not implemented:** the less common `ulimit` limits, `$RANDOM` and the other non-POSIX variables, `read -t -n`, `printf %q`, `printf -v`, `%(...)T`.
+2. **Not implemented:** `$RANDOM` and the other non-POSIX variables, `read -t -n`, `printf %q`, `printf -v`, `%(...)T`.
 3. **Locale:** only the C locale; strings are bytes.
 4. **Signals:** a trapped signal runs after the command during which it arrived (and between commands). A signal that arrives while a builtin blocks in `read` interrupts it and runs the trap; while a `wait` is blocked it is run after `wait` returns.
 5. **Memory:** the syntax trees of programs that define functions are kept for the life of the shell; a long-running host that evals many function definitions grows.

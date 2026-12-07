@@ -141,6 +141,28 @@ pub fn umaskCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
     return 0;
 }
 
+/// The limits `ulimit` knows: option letters (dash's, then those bash and
+/// busybox add), the Linux resource number and the unit.
+const Limit = struct { opt: u8, label: []const u8, res: u32, scale: u64, also: u8 = 0 };
+const limits = [_]Limit{
+    .{ .opt = 't', .label = "time(seconds)", .res = 0, .scale = 1 },
+    .{ .opt = 'f', .label = "file(blocks)", .res = 1, .scale = 512 },
+    .{ .opt = 'd', .label = "data(kbytes)", .res = 2, .scale = 1024 },
+    .{ .opt = 's', .label = "stack(kbytes)", .res = 3, .scale = 1024 },
+    .{ .opt = 'c', .label = "coredump(blocks)", .res = 4, .scale = 512 },
+    .{ .opt = 'm', .label = "memory(kbytes)", .res = 5, .scale = 1024 },
+    .{ .opt = 'l', .label = "locked memory(kbytes)", .res = 8, .scale = 1024 },
+    .{ .opt = 'p', .label = "process", .res = 6, .scale = 1, .also = 'u' },
+    .{ .opt = 'n', .label = "nofiles(descriptors)", .res = 7, .scale = 1 },
+    .{ .opt = 'v', .label = "vmemory(kbytes)", .res = 9, .scale = 1024 },
+    .{ .opt = 'w', .label = "locks", .res = 10, .scale = 1, .also = 'x' },
+    .{ .opt = 'i', .label = "pending signals", .res = 11, .scale = 1 },
+    .{ .opt = 'q', .label = "message queues(bytes)", .res = 12, .scale = 1 },
+    .{ .opt = 'e', .label = "nice", .res = 13, .scale = 1 },
+    .{ .opt = 'r', .label = "rtprio", .res = 14, .scale = 1 },
+    .{ .opt = 'R', .label = "rttime(microseconds)", .res = 15, .scale = 1 },
+};
+
 pub fn ulimitCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
     var i: usize = 1;
     var res: u32 = 1; // -f
@@ -161,41 +183,15 @@ pub fn ulimitCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
                 hard = false;
             },
             'a' => all = true,
-            'f' => {
-                res = 1;
-                scale = 512;
-            },
-            'c' => {
-                res = 4;
-                scale = 512;
-            },
-            'd' => {
-                res = 2;
-                scale = 1024;
-            },
-            's' => {
-                res = 3;
-                scale = 1024;
-            },
-            'n' => {
-                res = 7;
-                scale = 1;
-            },
-            't' => {
-                res = 0;
-                scale = 1;
-            },
-            'v' => {
-                res = 9;
-                scale = 1024;
-            },
-            'm' => {
-                res = 5;
-                scale = 1024;
-            },
             else => {
-                sh.diagCmdK(.illegal_option, optText(a, "-{c}", .{c}), "ulimit", "Illegal option -{c}", .{c});
-                return 2;
+                const limit = for (limits) |l| {
+                    if (l.opt == c or l.also == c) break l;
+                } else {
+                    sh.diagCmdK(.illegal_option, optText(a, "-{c}", .{c}), "ulimit", "Illegal option -{c}", .{c});
+                    return 2;
+                };
+                res = limit.res;
+                scale = limit.scale;
             },
         };
     }
@@ -205,19 +201,8 @@ pub fn ulimitCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
             return 2;
         }
         // POSIX.1-2024 `ulimit -a`: every limit this shell knows, one per line
-        const Row = struct { label: []const u8, opt: u8, res: u32, scale: u64 };
-        const rows = [_]Row{
-            .{ .label = "time(seconds)", .opt = 't', .res = 0, .scale = 1 },
-            .{ .label = "file(blocks)", .opt = 'f', .res = 1, .scale = 512 },
-            .{ .label = "data(kbytes)", .opt = 'd', .res = 2, .scale = 1024 },
-            .{ .label = "stack(kbytes)", .opt = 's', .res = 3, .scale = 1024 },
-            .{ .label = "coredump(blocks)", .opt = 'c', .res = 4, .scale = 512 },
-            .{ .label = "memory(kbytes)", .opt = 'm', .res = 5, .scale = 1024 },
-            .{ .label = "nofiles(descriptors)", .opt = 'n', .res = 7, .scale = 1 },
-            .{ .label = "vmemory(kbytes)", .opt = 'v', .res = 9, .scale = 1024 },
-        };
         var out: std.ArrayList(u8) = .empty;
-        for (rows) |row| {
+        for (limits) |row| {
             const lim = sys.getrlimit(row.res) catch continue;
             const v = if (hard) lim.hard else lim.soft;
             out.print(a, "-{c}: {s:<22}", .{ row.opt, row.label }) catch |oe| return sh.oom(oe);

@@ -174,7 +174,7 @@ Regular builtins:
 | command type hash | `command -v -V -p` |
 | echo printf | `echo` is dash's (XSI escapes, only `-n`); `printf` supports `d i u o x X c s b %` and the floating conversions `e E f F g G a A` (exact, round-half-even as C), flags, width, precision |
 | getopts read test [ | `read` takes `-r`, `-d delim` and `-p prompt`; the POSIX argument-count rules for `test`, with `-a` and `-o` as binary operators between any two strings |
-| kill wait umask ulimit jobs fg bg fc | `umask` takes an octal or a symbolic mode (`umask u=rwx,g=rx,o=`, `-S` prints it); `ulimit` supports -c -d -f -n -s -t -v -m, -S, -H |
+| kill wait umask ulimit jobs fg bg fc | `umask` takes an octal or a symbolic mode (`umask u=rwx,g=rx,o=`, `-S` prints it); `ulimit` supports dash's -c -d -f -l -m -n -p -r -s -t -v -w and the -e -i -q -u -x -R of bash and busybox, with -S, -H and -a |
 | true false local | `local` is not POSIX; see CHECK MODE |
 
 In a `case`, a list ended by `;&` instead of `;;` goes on into the next one (POSIX.1-2024).
