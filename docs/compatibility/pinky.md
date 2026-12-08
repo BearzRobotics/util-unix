@@ -16,7 +16,7 @@ Short format with `-s -f -w -i -q`, long format with `-l -b -h -p`, user argumen
 
 1. **Short format is unverified against GNU.** The GNU build available here reads systemd-logind sessions for the default utmp path and has no option to read another file, so its short output could not be produced from a controlled utmp file. The row and heading layout are reconstructed from what it printed for one real session plus the documented columns. The idle text (blank under a minute, `HH:MM` under a day, `Nd` beyond), the `*`/space/`?` message column and the `???` for an unknown account are from memory of the documented behavior and are covered by golden tests that only check that the program does what this record says. Treat the short format as unverified.
 2. **Reads the utmp file, never systemd-logind**, so on a systemd machine the short format shows `/var/run/utmp` and not the logind sessions GNU shows. No pid liveness check is made on utmp entries.
-3. **No DNS** (`--lookup` does nothing); the account lookup reads `/etc/passwd` only (decision 0004).
+3. **No DNS** (`--lookup` does nothing); accounts come from `/etc/passwd`, then from nscd if it runs (decision 0012).
 4. **`.pgpkey`** is not shown, matching GNU 9.7 as observed.
 5. **`--version`** prints `pinky (util-unix) VERSION`.
 

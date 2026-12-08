@@ -8,7 +8,7 @@ id - print real and effective user and group IDs
 
 # DESCRIPTION
 
-Prints user and group information for each USER (a name, or a decimal uid when no user has that name) or, with none, for the calling process. Without options it prints `uid=N(name) gid=N(name) [euid=...] [egid=...] groups=N(name),...`; the effective group is listed first. Names come from /etc/passwd and /etc/group only (decision 0004).
+Prints user and group information for each USER (a name, or a decimal uid when no user has that name) or, with none, for the calling process. Without options it prints `uid=N(name) gid=N(name) [euid=...] [egid=...] groups=N(name),...`; the effective group is listed first. Names come from /etc/passwd and /etc/group, then from the name service cache daemon (nscd, nsncd or unscd) if one is running.
 
 # OPTIONS
 

@@ -28,7 +28,8 @@ src/
     ownership.zig    chown/chgrp engine: walk, --from, report events
     fsown.zig        statx (uid/gid/dev) and fchownat, which std.Io lacks
     userspec.zig     OWNER[:GROUP] parsing
-    userdb.zig       /etc/passwd and /etc/group (files only, decision 0004)
+    userdb.zig       /etc/passwd and /etc/group, then nscd (decision 0012)
+    nscd.zig         client of the name service cache daemon socket
     identity.zig     id and groups output formats, user lookup
     proc.zig         credentials, umask, uname(2) (decision 0003)
     uname.zig        uname field selection and output

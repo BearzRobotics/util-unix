@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Accounts that are not in `/etc/passwd` and `/etc/group` (LDAP and the like)
+  are found through nscd, nsncd or unscd when one is running: `chown`, `chgrp`,
+  `id`, `groups`, `pinky`, `who`, `getent` and `~user` in `sh`.
 - `who` and `pinky` list logins on systems without a utmp file: from
   systemd-logind or elogind, and on dinit and other inits from the terminals in
   use. A FILE operand is read as before.

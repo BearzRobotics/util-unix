@@ -6,8 +6,8 @@
 //! GNU coreutils 9.7 manual, "id invocation" and "groups invocation" (-n, -r,
 //! -z, the default format, the order of the group list).
 //!
-//! Names come from the files-only user database (`userdb.zig`, decision
-//! 0004). The security context (`id -Z`) is not supported.
+//! Names come from the user database (`userdb.zig`, decision 0012).
+//! The security context (`id -Z`) is not supported.
 //!
 //! This module formats; it does not find the process's own credentials
 //! (`proc.zig`) or decide how to warn. An id with no name is printed as a

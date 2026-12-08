@@ -15,6 +15,7 @@
 const std = @import("std");
 const num = @import("../num.zig");
 const userdb = @import("../userdb.zig");
+const nscd = @import("../nscd.zig");
 const sys = @import("../../sys.zig");
 const osio = @import("osio.zig");
 const ast = @import("ast.zig");
@@ -197,7 +198,12 @@ pub fn homeOf(sh: *Shell, a: Allocator, user: []const u8) ?[]const u8 {
         if (e == error.OutOfMemory) _ = sh.oom(error.OutOfMemory);
         return null;
     };
-    return homeIn(data, user);
+    if (homeIn(data, user)) |dir| return dir;
+    const known = nscd.user(a, nscd.default_socket, .user_by_name, user) catch |e| {
+        _ = sh.oom(e);
+        return null;
+    };
+    return if (known) |entry| entry.dir else null;
 }
 
 /// The home directory of `user` in the text of a passwd file, read as `id`

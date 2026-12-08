@@ -24,7 +24,7 @@ All options of GNU id 9.7. `-Z` and the `context=` of the default format are wri
 
 ## Deliberate deviations and gaps
 
-1. **Files-only lookup** (decision 0004): an account known only to NSS sources appears as a bare number.
+1. **Account lookup** (decision 0012): the files, then nscd if it runs. With no such daemon an account known only to another NSS source appears as a bare number.
 2. **Many groups.** The VM test (`test/vm/run.sh`, 2026-11-07) runs `id -G` and `groups` in a process with 1503 supplementary groups and compares the count with busybox. It first exposed a bug in this port (a fixed 1024-entry buffer made getgroups(2) fail and none were printed); the library now asks the kernel for the count first, and the test passes.
 3a. **Real and effective ids that differ** (a set-user-ID process) are covered only by a unit test of the output format; the VM test could not create such a process with busybox alone.
 4. For a named USER, the group list is the primary group plus every group whose member list names the user, in file order (as getgrouplist does for the files backend).

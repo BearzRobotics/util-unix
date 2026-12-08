@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! User and group databases read directly from /etc/passwd and /etc/group.
-//!
-//! This is the "files" backend only: there is no NSS, so users from LDAP,
-//! systemd-userdbd, SSSD and the like are not seen. That is a deliberate scope
-//! limit (docs/decisions/0004-files-only-user-database.md); it keeps the
-//! library free of libc.
+//! User and group databases: /etc/passwd and /etc/group, read directly, and
+//! for what they do not hold the name service cache daemon, if one is running
+//! (`nscd.zig`, docs/decisions/0012-accounts-from-nscd.md). No NSS module is
+//! loaded, which keeps the library free of libc.
 //!
 //! References: passwd(5), group(5), Linux man-pages. POSIX does not specify
 //! the file format, only the meaning of the fields.
@@ -14,6 +12,7 @@
 
 const std = @import("std");
 const num = @import("num.zig");
+const nscd = @import("nscd.zig");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 
@@ -94,11 +93,14 @@ fn parseId(field: []const u8) ?u32 {
 }
 
 /// In-memory copy of the two files. Entries returned by lookups borrow from
-/// it and are valid until `deinit`.
+/// it and are valid until `deinit`. The iterators list the files only; the
+/// lookups also ask the cache daemon. A Db is not for use by two threads.
 pub const Db = struct {
     gpa: Allocator,
     passwd_text: []u8 = &.{},
     group_text: []u8 = &.{},
+    /// What the cache daemon has answered. Null: the files alone.
+    remote: ?*Remote = null,
 
     pub const default_passwd_path = "/etc/passwd";
     pub const default_group_path = "/etc/group";
@@ -107,6 +109,10 @@ pub const Db = struct {
     pub const Paths = struct {
         passwd: []const u8 = default_passwd_path,
         group: []const u8 = default_group_path,
+        /// Socket of the cache daemon, asked when the files have no answer;
+        /// null for the files alone. It is not asked when `passwd` or
+        /// `group` name other files. Must outlive the Db.
+        nscd: ?[]const u8 = nscd.default_socket,
     };
 
     /// Read both files. A missing file is an empty database (a minimal
@@ -116,6 +122,11 @@ pub const Db = struct {
         errdefer db.deinit();
         db.passwd_text = try readOrEmpty(io, gpa, paths.passwd);
         db.group_text = try readOrEmpty(io, gpa, paths.group);
+        const own_files = std.mem.eql(u8, paths.passwd, default_passwd_path) and
+            std.mem.eql(u8, paths.group, default_group_path);
+        if (paths.nscd) |socket| if (own_files or !std.mem.eql(u8, socket, nscd.default_socket)) {
+            db.remote = try Remote.create(gpa, socket);
+        };
         return db;
     }
 
@@ -130,6 +141,7 @@ pub const Db = struct {
     }
 
     pub fn deinit(db: *Db) void {
+        if (db.remote) |remote| remote.destroy(db.gpa);
         db.gpa.free(db.passwd_text);
         db.gpa.free(db.group_text);
         db.* = undefined;
@@ -153,30 +165,37 @@ pub const Db = struct {
     pub fn userByName(db: *const Db, name: []const u8) ?Passwd {
         var it = db.passwdIterator();
         while (it.next()) |e| if (std.mem.eql(u8, e.name, name)) return e;
-        return null;
+        const remote = db.remote orelse return null;
+        return remote.user(.user_by_name, name);
     }
 
     pub fn userById(db: *const Db, uid: u32) ?Passwd {
         var it = db.passwdIterator();
         while (it.next()) |e| if (e.uid == uid) return e;
-        return null;
+        const remote = db.remote orelse return null;
+        var buf: [10]u8 = undefined;
+        return remote.user(.user_by_id, std.fmt.bufPrint(&buf, "{d}", .{uid}) catch unreachable);
     }
 
     pub fn groupByName(db: *const Db, name: []const u8) ?Group {
         var it = db.groupIterator();
         while (it.next()) |e| if (std.mem.eql(u8, e.name, name)) return e;
-        return null;
+        const remote = db.remote orelse return null;
+        return remote.group(.group_by_name, name);
     }
 
     pub fn groupById(db: *const Db, gid: u32) ?Group {
         var it = db.groupIterator();
         while (it.next()) |e| if (e.gid == gid) return e;
-        return null;
+        const remote = db.remote orelse return null;
+        var buf: [10]u8 = undefined;
+        return remote.group(.group_by_id, std.fmt.bufPrint(&buf, "{d}", .{gid}) catch unreachable);
     }
 
     /// Group ids `user` belongs to, as getgrouplist(3) returns them: `primary`
     /// first, then every group whose member list names the user, in file
-    /// order, without repeats. Caller frees the result with the Db's allocator.
+    /// order, then those only the cache daemon knows, without repeats. Caller
+    /// frees the result with the Db's allocator.
     pub fn groupsOf(db: *const Db, user: []const u8, primary: u32) Allocator.Error![]u32 {
         var out: std.ArrayList(u32) = .empty;
         errdefer out.deinit(db.gpa);
@@ -191,7 +210,76 @@ pub const Db = struct {
                 }
             }
         }
+        if (db.remote) |remote| {
+            var arena: std.heap.ArenaAllocator = .init(db.gpa);
+            defer arena.deinit();
+            if (try nscd.groupsOf(arena.allocator(), remote.socket, user)) |ids| {
+                // a set: the daemon may list very many
+                var seen: std.AutoHashMapUnmanaged(u32, void) = .empty;
+                for (out.items) |id| try seen.put(arena.allocator(), id, {});
+                for (ids) |id| {
+                    if (!(try seen.getOrPut(arena.allocator(), id)).found_existing) try out.append(db.gpa, id);
+                }
+            }
+        }
         return out.toOwnedSlice(db.gpa);
+    }
+};
+
+/// Answers of the cache daemon, kept so that entries stay valid as long as
+/// the Db and each key is asked once (`chown -Rv` names the same owner over
+/// and over).
+const Remote = struct {
+    arena: std.heap.ArenaAllocator,
+    socket: []const u8,
+    users: std.StringHashMapUnmanaged(?Passwd) = .empty,
+    groups: std.StringHashMapUnmanaged(?Group) = .empty,
+
+    fn create(gpa: Allocator, socket: []const u8) Allocator.Error!*Remote {
+        const remote = try gpa.create(Remote);
+        remote.* = .{ .arena = .init(gpa), .socket = socket };
+        return remote;
+    }
+
+    fn destroy(remote: *Remote, gpa: Allocator) void {
+        remote.arena.deinit();
+        gpa.destroy(remote);
+    }
+
+    // A lookup has no error to give: out of memory reads as unknown, and the
+    // caller then shows the number.
+
+    fn user(remote: *Remote, request: nscd.Request, key: []const u8) ?Passwd {
+        return remote.cached(Passwd, &remote.users, request, key, nscd.user);
+    }
+
+    fn group(remote: *Remote, request: nscd.Request, key: []const u8) ?Group {
+        return remote.cached(Group, &remote.groups, request, key, nscd.group);
+    }
+
+    fn cached(
+        remote: *Remote,
+        comptime Entry: type,
+        map: *std.StringHashMapUnmanaged(?Entry),
+        request: nscd.Request,
+        key: []const u8,
+        comptime ask: anytype,
+    ) ?Entry {
+        const arena = remote.arena.allocator();
+        // the request number keeps a name apart from an id spelled the same
+        const id = std.fmt.allocPrint(arena, "{d}:{s}", .{ @backingInt(request), key }) catch return null;
+        if (map.get(id)) |answer| return answer;
+        const found = ask(arena, remote.socket, request, key) catch return null;
+        const answer: ?Entry = if (found) |f| convert(Entry, f) else null;
+        map.put(arena, id, answer) catch {};
+        return answer;
+    }
+
+    /// The daemon's records have the fields of ours.
+    fn convert(comptime Entry: type, from: anytype) Entry {
+        var to: Entry = undefined;
+        inline for (@typeInfo(Entry).@"struct".field_names) |name| @field(to, name) = @field(from, name);
+        return to;
     }
 };
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! id: thin wrapper over `util_unix.identity`.
 //!
-//! Names come from /etc/passwd and /etc/group only (decision 0004). SELinux
+//! Names come from the user database of `userdb.zig` (decision 0012). SELinux
 //! contexts are read from the kernel on a SELinux system; elsewhere -Z
 //! refuses, as GNU does.
 //! References: POSIX.1-2024 id; GNU coreutils 9.7 "id invocation".

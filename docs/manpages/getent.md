@@ -8,7 +8,7 @@ getent - get entries from administrative databases
 
 # DESCRIPTION
 
-Looks up each key in the named database and prints the matching entries in the same format as glibc's getent; with no key it lists the whole database where that is possible. Only the "files" source is consulted: /etc/passwd, /etc/group, /etc/shadow, /etc/services and the like. Nothing reads nsswitch.conf, DNS, LDAP, NIS or systemd-userdb (decision 0004).
+Looks up each key in the named database and prints the matching entries in the same format as glibc's getent; with no key it lists the whole database where that is possible. Entries come from the files: /etc/passwd, /etc/group, /etc/shadow, /etc/services and the like. A passwd, group or initgroups key that the files do not hold is also asked of the name service cache daemon (nscd, nsncd or unscd) if one is running. Nothing reads nsswitch.conf or asks DNS, LDAP, NIS or systemd-userdb itself.
 
 # OPTIONS
 

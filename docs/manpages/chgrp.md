@@ -10,7 +10,7 @@ chgrp - change group ownership
 
 # DESCRIPTION
 
-Changes the group of each FILE to GROUP (a name or a decimal id), or to that of RFILE. Shares its engine and options with chown(1); see that page for the option list. GROUP is looked up in /etc/group only (decision 0004).
+Changes the group of each FILE to GROUP (a name or a decimal id), or to that of RFILE. Shares its engine and options with chown(1); see that page for the option list. GROUP is looked up as chown(1) looks names up.
 
 # OPTIONS
 

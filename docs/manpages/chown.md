@@ -10,7 +10,7 @@ chown - change file owner and group
 
 # DESCRIPTION
 
-Changes the owner and/or group of each FILE. OWNER and GROUP are names or decimal ids; "OWNER:" also sets the group to OWNER's login group; a missing part is left unchanged. A part that names an existing user or group is that user or group even if it looks like a number; a leading "+" forces the numeric reading. Names are looked up in /etc/passwd and /etc/group only (decision 0004).
+Changes the owner and/or group of each FILE. OWNER and GROUP are names or decimal ids; "OWNER:" also sets the group to OWNER's login group; a missing part is left unchanged. A part that names an existing user or group is that user or group even if it looks like a number; a leading "+" forces the numeric reading. Names are looked up in /etc/passwd and /etc/group, then in the name service cache daemon (nscd, nsncd or unscd) if one is running.
 
 # OPTIONS
 
@@ -80,7 +80,7 @@ See docs/compatibility/chown.md for the references consulted, what is POSIX and 
 
 # LIMITATIONS
 
-Accounts that exist only in LDAP, SSSD or systemd-userdb are not seen (decision 0004). See docs/compatibility/chown.md.
+Accounts that exist only in LDAP, SSSD or systemd-userdb are seen only through a running name service cache daemon. See docs/compatibility/chown.md.
 
 # PERFORMANCE
 

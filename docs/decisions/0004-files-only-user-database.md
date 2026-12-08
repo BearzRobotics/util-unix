@@ -1,6 +1,6 @@
 # 0004: User and group lookups read the files only (no NSS)
 
-Status: accepted (recorded retroactively; the code had cited this number
+Status: replaced for users and groups by 0012 (2026-12-08). Was accepted (recorded retroactively; the code had cited this number
 since the `userdb` and `getent` libraries were added). Date: 2026-11-07
 
 ## Context

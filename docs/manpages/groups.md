@@ -8,7 +8,7 @@ groups - print the groups a user is in
 
 # DESCRIPTION
 
-Prints the group names of each USERNAME, or of the calling process with none. Same data as `id -Gn`; with user names each line is prefixed `NAME : `. Unlike id(1), a USERNAME must be a name (a number is not tried). Names come from /etc/passwd and /etc/group only.
+Prints the group names of each USERNAME, or of the calling process with none. Same data as `id -Gn`; with user names each line is prefixed `NAME : `. Unlike id(1), a USERNAME must be a name (a number is not tried). Names come from /etc/passwd and /etc/group, then from the name service cache daemon (nscd, nsncd or unscd) if one is running.
 
 # OPTIONS
 

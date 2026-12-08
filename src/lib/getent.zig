@@ -10,7 +10,8 @@
 //!     reference for output formats, key forms and exit codes. POSIX does not
 //!     specify getent.
 //!
-//! Scope (decision 0004): the "files" backend only. Entries come from /etc
+//! Scope (decisions 0004 and 0012): the "files" backend, and for accounts
+//! the name service cache daemon. Entries come from /etc
 //! files; nothing consults nsswitch.conf, DNS, systemd-userdb, LDAP or NIS.
 //! Where glibc's answer comes from such a source, ours is "not found" or
 //! differs; docs/compatibility/getent.md lists the known cases.
@@ -20,6 +21,7 @@ const num = @import("num.zig");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const userdb = @import("userdb.zig");
+const nscd = @import("nscd.zig");
 
 pub const Database = enum {
     passwd,
@@ -81,6 +83,9 @@ pub const Options = struct {
     path: ?[]const u8 = null,
     /// Directory that relative `path`s are resolved against; null is cwd.
     dir: ?Io.Dir = null,
+    /// Socket of the cache daemon, asked for a passwd, group or initgroups
+    /// key; null for the files alone. Not asked when `path` is set.
+    nscd: ?[]const u8 = nscd.default_socket,
 };
 
 pub const Error = error{ OutOfMemory, WriteFailed } || Io.Dir.ReadFileAllocError;
@@ -106,7 +111,7 @@ pub fn query(io: Io, gpa: Allocator, db: Database, key: ?[]const u8, opts: Optio
             if (key) |k| {
                 if (!keyNames(k, e.uid, e.name)) continue;
             }
-            try w.print("{s}:{s}:{d}:{d}:{s}:{s}:{s}\n", .{ e.name, e.passwd, e.uid, e.gid, e.gecos, e.dir, e.shell });
+            try writeUser(w, e);
             any = true;
             if (key != null) break;
         },
@@ -115,11 +120,7 @@ pub fn query(io: Io, gpa: Allocator, db: Database, key: ?[]const u8, opts: Optio
             if (key) |k| {
                 if (!keyNames(k, e.gid, e.name)) continue;
             }
-            try w.print("{s}:{s}:{d}:", .{ e.name, e.passwd, e.gid });
-            var members = userdb.memberIterator(e.members);
-            var separator: []const u8 = "";
-            while (members.next()) |m| : (separator = ",") try w.print("{s}{s}", .{ separator, m });
-            try w.writeByte('\n');
+            try writeGroup(w, e);
             any = true;
             if (key != null) break;
         },
@@ -157,10 +158,53 @@ pub fn query(io: Io, gpa: Allocator, db: Database, key: ?[]const u8, opts: Optio
         .ahosts, .ahostsv4, .ahostsv6 => any = if (key) |k| try addrinfo(&lines, k, db, w) else try hosts(&lines, null, w),
         .ethers => any = try ethers(&lines, key, w),
         .aliases => any = try aliases(io, gpa, opts.dir orelse Io.Dir.cwd(), &lines, key, w),
-        .initgroups => any = try initgroups(text, key.?, w),
+        .initgroups => any = try initgroups(gpa, text, key.?, daemonSocket(opts), w),
         .netgroup => unreachable,
     }
+    if (!any) if (key) |k| if (daemonSocket(opts)) |socket| {
+        any = try fromDaemon(gpa, socket, db, k, w);
+    };
     return if (any) .found else .not_found;
+}
+
+fn daemonSocket(opts: Options) ?[]const u8 {
+    return if (opts.path == null) opts.nscd else null;
+}
+
+fn writeUser(w: *Io.Writer, e: anytype) Io.Writer.Error!void {
+    try w.print("{s}:{s}:{d}:{d}:{s}:{s}:{s}\n", .{ e.name, e.passwd, e.uid, e.gid, e.gecos, e.dir, e.shell });
+}
+
+fn writeGroup(w: *Io.Writer, e: anytype) Io.Writer.Error!void {
+    try w.print("{s}:{s}:{d}:", .{ e.name, e.passwd, e.gid });
+    var members = userdb.memberIterator(e.members);
+    var separator: []const u8 = "";
+    while (members.next()) |m| : (separator = ",") try w.print("{s}{s}", .{ separator, m });
+    try w.writeByte('\n');
+}
+
+/// A user or group that the file does not have.
+fn fromDaemon(gpa: Allocator, socket: []const u8, db: Database, key: []const u8, w: *Io.Writer) Error!bool {
+    if (db != .passwd and db != .group) return false;
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var buf: [10]u8 = undefined;
+    var asked = key;
+    var by_id = false;
+    if (wholeNumber(key)) |digits| {
+        const id = parseU32(digits) orelse return false;
+        asked = std.fmt.bufPrint(&buf, "{d}", .{id}) catch unreachable;
+        by_id = true;
+    }
+    if (db == .passwd) {
+        const user = try nscd.user(arena, socket, if (by_id) .user_by_id else .user_by_name, asked) orelse return false;
+        try writeUser(w, user);
+    } else {
+        const group = try nscd.group(arena, socket, if (by_id) .group_by_id else .group_by_name, asked) orelse return false;
+        try writeGroup(w, group);
+    }
+    return true;
 }
 
 fn readFile(io: Io, gpa: Allocator, dir: Io.Dir, path: []const u8) Error![]u8 {
@@ -670,9 +714,14 @@ fn addMembers(io: Io, a: Allocator, dir: Io.Dir, out: *std.ArrayList([]const u8)
 // -- initgroups -----------------------------------------------------------------
 
 /// `getent initgroups USER`: the groups USER is a listed member of, in group
-/// file order, after the user name padded to 21 columns. glibc leaves the
-/// user's primary group out of this list, and so do we.
-fn initgroups(group_text: []const u8, user: []const u8, w: *Io.Writer) !bool {
+/// file order and then those only the cache daemon knows, after the user name
+/// padded to 21 columns. glibc leaves the user's primary group out of this
+/// list, and so do we.
+fn initgroups(gpa: Allocator, group_text: []const u8, user: []const u8, socket: ?[]const u8, w: *Io.Writer) !bool {
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var listed: std.AutoHashMapUnmanaged(u32, void) = .empty;
     // Whether or not USER is in the passwd file, as for glibc: a deleted
     // account's memberships show.
     try w.print("{s:<21}", .{user});
@@ -685,7 +734,13 @@ fn initgroups(group_text: []const u8, user: []const u8, w: *Io.Writer) !bool {
         } else false;
         if (!member) continue;
         try w.print(" {d}", .{g.gid});
+        try listed.put(arena, g.gid, {});
     }
+    if (socket) |s| if (try nscd.groupsOf(arena, s, user)) |ids| {
+        for (ids) |id| {
+            if (!(try listed.getOrPut(arena, id)).found_existing) try w.print(" {d}", .{id});
+        }
+    };
     try w.writeByte('\n');
     return true;
 }
