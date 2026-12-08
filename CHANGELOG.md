@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Safety fix:** `chmod -R -H --dereference --preserve-root` changed the mode
+  of `/` through a symbolic link in the tree. It now refuses, as GNU does.
+  0.6.0 and earlier are affected.
 - Accounts that are not in `/etc/passwd` and `/etc/group` (LDAP and the like)
   are found through nscd, nsncd or unscd when one is running: `chown`, `chgrp`,
   `id`, `groups`, `pinky`, `who`, `getent` and `~user` in `sh`.

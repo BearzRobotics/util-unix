@@ -119,6 +119,9 @@ root_sandboxed "$SCRATCH" run_tree "-R --preserve-root /."   "$R" -R --preserve-
 run_tree "--preserve-root not rec" "$R" --preserve-root 700 t
 root_sandboxed "$SCRATCH" run_tree "-R -L --preserve-root: link to / in the tree" "$R; ln -s / t/a/rootlink" -R -L --preserve-root u+rwx t
 root_sandboxed "$SCRATCH" run_tree "-R -L -f --preserve-root: link to / in the tree" "$R; ln -s / t/a/rootlink" -R -L -f --preserve-root u+rwx t
+# Changed but not entered. The tree holds only the link: after refusing it, GNU
+# leaves some siblings alone, which is not copied.
+root_sandboxed "$SCRATCH" run_tree "-R -H --dereference --preserve-root: link to / in the tree" "mkdir t; ln -s / t/rootlink" -R -H --dereference --preserve-root u+rwx t
 # the guard must not depend on /proc (chroots and rescue systems often lack it)
 SANDBOX_EXTRA="--tmpfs /proc"
 for op in /. /.. /tmp/..; do

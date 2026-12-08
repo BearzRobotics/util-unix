@@ -206,7 +206,9 @@ const Engine = struct {
         const descend = o.recurse and st.kind == .directory and (!is_link or walks);
         const follow = is_link or (operand and !o.no_dereference and o.traversal.follows(true));
         var identity: ?fsown.Stat = null;
-        if (descend) {
+        // A recursive run may change a directory it does not enter: one
+        // reached through a link with `dereference_links`.
+        if (descend or (o.recurse and change and st.kind == .directory)) {
             identity = fsown.statAt(parent, name, follow) catch null;
             // before the change, so that "/" is refused untouched
             if (o.preserve_root) |root| {
@@ -576,6 +578,30 @@ test "preserve_root stops the walk at that directory however it is reached" {
     // without recursion the directory itself may be changed
     opts.recurse = false;
     try testing.expect(try run(testing.io, testing.allocator, "other", opts));
+}
+
+test "preserve_root covers a link that is changed but not entered" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(testing.io, "tree");
+    try tmp.dir.createDir(testing.io, "other", .default_dir);
+    try tmp.dir.setFilePermissions(testing.io, "other", .fromMode(0o700), .{});
+    try tmp.dir.symLink(testing.io, "../other", "tree/link", .{});
+    var log: Log = .{};
+    defer log.deinit();
+    const opts: Options = .{
+        .change = .{ .fixed = 0o755 },
+        .recurse = true,
+        .traversal = .command_line,
+        .dereference_links = true,
+        .preserve_root = try fsown.statAt(tmp.dir, "other", true), // pretend it is "/"
+        .reporter = log.reporter(),
+        .base = tmp.dir,
+    };
+    try testing.expect(!try run(testing.io, testing.allocator, "tree", opts));
+    try testing.expectEqual(@as(u16, 0o700), try modeOf(tmp.dir, "other"));
+    try testing.expectEqualStrings("problem dangerous_root tree/link", log.list.items[0]);
 }
 
 test "-L does not descend into a directory it is already inside" {
