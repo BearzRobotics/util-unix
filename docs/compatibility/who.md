@@ -19,7 +19,7 @@ Every option of GNU who 9.7 except the name lookup: all record kinds (users, boo
 
 ## Deliberate deviations and gaps
 
-1. **Reads the utmp file, never systemd-logind.** The GNU build on a systemd machine shows logind sessions when asked for the default file; this program shows the contents of `/var/run/utmp`, so on such a machine the two differ (the tests give an explicit FILE). A missing default file shows nothing.
+1. **Without a utmp file** it reads logind's session files (matching GNU's output on a systemd machine, checked 2026-12-07) and, where systemd is not the init system, the terminals in /proc (not in GNU).
 2. **`--lookup` is accepted and does nothing** (no DNS).
 3. **The time style depends on the locale variables only by name:** `LC_ALL`, then `LC_TIME`, then `LANG`; the value `C` or `POSIX` (or none set) gives `Nov  7 13:39`, anything else `2025-11-07 13:39`. GNU asks the C library whether that locale exists, so a variable naming an uninstalled locale gives the classic style there and the ISO style here.
 4. **A missing, empty or short FILE shows nothing and exits 0**, as GNU 9.7 does here.

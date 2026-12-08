@@ -122,8 +122,9 @@ pub fn main(ctx: cli.Context) u8 {
         }
     }
 
+    // a FILE is read as it is; without one, wherever this system keeps logins
     const path: []const u8 = if (n_operands == 1) operands[0] else uu.utmp.default_path;
-    const data = uu.utmp.load(ctx.io, ctx.gpa, path) catch |e| switch (e) {
+    const data = (if (n_operands == 1) uu.utmp.load(ctx.io, ctx.gpa, path) else current(ctx)) catch |e| switch (e) {
         error.FileNotFound => ctx.gpa.alloc(u8, 0) catch return cli.oom(ctx, 1),
         else => {
             cli.warn(ctx, "{f}: {s}", .{ cli.quotef(path), cli.errText(e) });
@@ -148,6 +149,13 @@ pub fn main(ctx: cli.Context) u8 {
     }
     w.interface.flush() catch return cli.outputFailed(ctx, &w, 1);
     return 0;
+}
+
+/// The logins of this system; the account database names the terminals' owners.
+fn current(ctx: cli.Context) ![]u8 {
+    var db = try uu.userdb.Db.load(ctx.io, ctx.gpa, .{});
+    defer db.deinit();
+    return uu.sessions.load(ctx.io, ctx.gpa, &db, .{});
 }
 
 fn all(o: *uu.who.Options) void {

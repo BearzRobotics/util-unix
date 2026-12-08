@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `who` and `pinky` list logins on systems without a utmp file: from
+  systemd-logind or elogind, and on dinit and other inits from the terminals in
+  use. A FILE operand is read as before.
 - `--json-in` (not in GNU) on `chmod`, `chown` and `chgrp` takes the files from
   JSON records on standard input, by util-core's rules.
 - Description files in `share/structured/` for `chmod`, `chown`, `chgrp`,

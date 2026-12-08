@@ -34,6 +34,8 @@ pub const selinux = @import("lib/selinux.zig");
 pub const stty = @import("lib/stty.zig");
 pub const who = @import("lib/who.zig");
 pub const utmp = @import("lib/utmp.zig");
+/// Who is logged in, with or without a utmp file.
+pub const sessions = @import("lib/sessions.zig");
 pub const json = @import("lib/json.zig");
 pub const sh = @import("lib/sh.zig");
 /// Operating-system facilities `std.Io` lacks (docs/std-io-gaps.md).
@@ -63,6 +65,7 @@ test {
     _ = stty;
     _ = who;
     _ = utmp;
+    _ = sessions;
     _ = json;
     _ = sh;
 }

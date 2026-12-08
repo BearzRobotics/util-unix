@@ -102,7 +102,7 @@ pub fn main(ctx: cli.Context) u8 {
         }
     } else {
         // only a missing file means that nobody is logged in
-        const data = uu.utmp.load(ctx.io, ctx.gpa, uu.utmp.default_path) catch |e| switch (e) {
+        const data = uu.sessions.load(ctx.io, ctx.gpa, &db, .{}) catch |e| switch (e) {
             error.FileNotFound => ctx.gpa.alloc(u8, 0) catch return cli.oom(ctx, 1),
             else => {
                 cli.warn(ctx, "{f}: {s}", .{ cli.quotef(uu.utmp.default_path), cli.errText(e) });
@@ -136,4 +136,4 @@ const help_text = "Usage: pinky [OPTION]... [USER]...\n\n" ++
     "      --help        display this help and exit\n" ++
     "      --version     output version information and exit\n\n" ++
     "A lightweight 'finger' program;  print user information.\n" ++
-    "The utmp file will be /var/run/utmp.\n";
+    "Logins are read from /var/run/utmp, else from logind, else from /proc.\n";

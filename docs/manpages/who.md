@@ -8,7 +8,7 @@ who - show who is logged in
 
 # DESCRIPTION
 
-Lists the login records in FILE (default /var/run/utmp; /var/log/wtmp is common). With ARG1 ARG2 (for example `am i`) it shows only the entry for the terminal on standard input.
+Lists the login records in FILE (/var/log/wtmp is common). Without FILE it takes the first of: /var/run/utmp, if it has any record; the sessions of systemd-logind or elogind; and the terminals that processes are attached to, as /proc shows them. With ARG1 ARG2 (for example `am i`) it shows only the entry for the terminal on standard input.
 
 # OPTIONS
 
@@ -76,7 +76,7 @@ See docs/compatibility/who.md. Decision 0006 records why this command is here.
 
 # LIMITATIONS
 
-Reads the utmp file, not systemd-logind sessions. The musl C library keeps no utmp, so on a musl distribution there may be no file to read; 'who' then lists nobody, as GNU who built on musl does even when there is one.
+The musl C library keeps no utmp, so a musl system has logind's sessions or /proc to go by. Where systemd is the init system, its sessions are the whole list. Otherwise (dinit and others, with or without elogind) every terminal in use is listed under its owner, terminal windows and multiplexer panes included, with no remote host; a console that root holds without `login`, such as the X server's, is left out. Systemd marks its session files private; the supported interfaces need libsystemd or D-Bus.
 
 # PERFORMANCE
 

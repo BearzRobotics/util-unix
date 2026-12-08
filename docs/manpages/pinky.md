@@ -10,7 +10,7 @@ pinky - lightweight finger
 
 # DESCRIPTION
 
-Short format (the default) lists the user sessions in /var/run/utmp, optionally only those of the named users: login, real name, terminal, idle time, login time and remote host. Long format (**-l**) describes the named accounts from /etc/passwd and their .project and .plan files.
+Short format (the default) lists the user sessions (found as who(1) finds them), optionally only those of the named users: login, real name, terminal, idle time, login time and remote host. Long format (**-l**) describes the named accounts from /etc/passwd and their .project and .plan files.
 
 # OPTIONS
 
@@ -67,7 +67,7 @@ See docs/compatibility/pinky.md. Decision 0006 records why this command is here.
 
 # LIMITATIONS
 
-The short format is not verified against GNU: the available GNU pinky reads systemd-logind sessions, not the utmp file. This program reads the utmp file only.
+The short format is not verified against GNU: the available GNU pinky reads systemd-logind sessions, not the utmp file. Where there is no utmp file it reads the same sources as who(1).
 
 # PERFORMANCE
 
