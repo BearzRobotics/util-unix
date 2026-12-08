@@ -1,24 +1,17 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
-//! Changing the owner and group of files: the engine behind chown and chgrp.
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
+//! The engine of chown and chgrp: examine, filter, change, report.
 //!
-//! References:
-//!   - POSIX.1-2024 `chown` and `chgrp`:
-//!     https://pubs.opengroup.org/onlinepubs/9799919799/utilities/chown.html
-//!     https://pubs.opengroup.org/onlinepubs/9799919799/utilities/chgrp.html
-//!     (options -R, -H, -L, -P, -h; the symlink and traversal rules).
-//!   - GNU coreutils 9.7 manual, "chown invocation" and "chgrp invocation"
-//!     (--from, --reference, -c/-f/-v, --preserve-root, --dereference).
-//!   - GNU coreutils 9.7 `src/chown-core.c`, read for the order of operations
-//!     and the exact conditions behind each message. Independent implementation.
+//! Written from POSIX.1-2024 chown and chgrp, the GNU coreutils manual
+//! ("chown invocation", "Traversing symlinks"), chown(2), fchownat(2),
+//! open(2), the interfaces of `treewalk.zig` and `fsown.zig`, and the output
+//! and system calls observed from the previous util-unix build.
 //!
-//! The engine walks each path (recursively with `recurse`), decides per entry
-//! whether the `--from` filter allows a change, performs it with
-//! `fchownat`-style calls relative to open directories (so a path component
-//! swapped for a symlink during a long walk cannot redirect a change), and
-//! reports everything through `Reporter` events. It never prints.
-//!
-//! Traversal order matches fts as GNU uses it: with `recurse`, a directory's
-//! contents are handled before the directory itself.
+//! A directory is changed after its contents, so that giving it away cannot
+//! lock the walk out of it. Entries are named relative to open directories.
+//! Where links are not to be changed through, no call follows one, so a name
+//! replaced by a link during the walk redirects nothing. With `--from` the
+//! match and the change are made on one descriptor where the file can be
+//! opened.
 
 const std = @import("std");
 const Io = std.Io;
@@ -121,358 +114,288 @@ pub const Options = struct {
     base: ?Io.Dir = null,
 };
 
+/// What is kept for a directory until it is left: its status as examined, or
+/// null when it was entered without a look at it.
+const Examined = ?fsown.Stat;
+
 const Engine = struct {
     io: Io,
     gpa: Allocator,
     opts: Options,
-    /// Display path of the entry being processed ("dir/sub/file").
+    stack: treewalk.Stack(Examined),
+    /// The current file as shown to the user.
     path: std.ArrayList(u8) = .empty,
-    /// The directories the walk is inside.
-    stack: treewalk.Stack(Pending),
+    ok: bool = true,
 
-    /// What changing a directory on the way out needs.
-    const Pending = union(enum) {
-        /// Entered by the fast path: not examined, changed without looking.
-        unstatted,
-        examined: fsown.Stat,
-    };
-
-    fn emit(e: *Engine, ev: Event) void {
-        e.opts.reporter.on_event(e.opts.reporter.context, ev);
+    fn emit(e: *Engine, event: Event) void {
+        e.opts.reporter.on_event(e.opts.reporter.context, event);
     }
 
     fn problem(e: *Engine, kind: ProblemKind, cause: ?anyerror) void {
+        e.ok = false;
+        if (!e.opts.quiet) e.emit(.{ .problem = .{ .kind = kind, .path = e.path.items, .cause = cause } });
+    }
+
+    /// A file that stays as it was because something went wrong. `old` is its
+    /// status, if that is known.
+    fn fail(e: *Engine, kind: ProblemKind, cause: ?anyerror, old: ?fsown.Stat) void {
+        // not a failure of the file: leave the request for `checkCancel`
         if (cause) |err| if (err == error.Canceled) return e.io.recancel();
-        if (e.opts.quiet) return;
-        e.emit(.{ .problem = .{ .kind = kind, .path = e.path.items, .cause = cause } });
+        e.problem(kind, cause);
+        e.report(.failed, old);
     }
 
-    fn isRoot(e: *Engine, st: fsown.Stat) bool {
-        const root = e.opts.preserve_root orelse return false;
-        return st.sameFile(root);
+    fn changeFailed(e: *Engine, cause: anyerror, old: ?fsown.Stat) void {
+        e.fail(if (e.opts.uid != null) .changing_ownership else .changing_group, cause, old);
     }
 
-    /// Stat the way the traversal mode says an entry at `level` is examined.
-    fn examine(e: *Engine, parent: Io.Dir, name: []const u8, level: usize) fsown.Error!fsown.Stat {
-        const follow = e.opts.traversal.follows(level == 0);
-        return fsown.statAt(parent, name, follow) catch |err| {
-            // A dangling link is still an entry (fts: FTS_SLNONE).
-            if (follow and err == error.FileNotFound) return fsown.statAt(parent, name, false) catch err;
-            return err;
-        };
-    }
-
-    /// True when nothing about an entry's current owner is needed: no
-    /// `--from`, no report, no dereferencing, no root check, and no -L. Entries
-    /// below the top level are then changed straight from the directory
-    /// listing's own file type, without a stat of each (GNU's FTS_NOSTAT).
-    fn canSkipStat(e: *Engine) bool {
-        const o = e.opts;
-        return !o.dereference and o.verbosity == .off and o.required_uid == null and
-            o.required_gid == null and o.preserve_root == null and o.traversal != .logical;
-    }
-
-    /// Change the operand `path` and, with `recurse`, everything under it, a
-    /// directory's contents before the directory.
-    fn walk(e: *Engine, path: []const u8) (Allocator.Error || Io.Cancelable)!bool {
-        var ok = try e.visit(e.stack.base, path, 0);
-        while (e.stack.depth() > 0) switch (blk: {
-            try e.io.checkCancel();
-            break :blk try e.stack.step(&e.path);
-        }) {
-            .entry => |at| {
-                // the fast path starts below the operand's own entries
-                const level = e.stack.depth();
-                const listed = level == 1 or e.stack.top().data == .unstatted;
-                ok = (if (listed) try e.visitListed(at.dir, at.entry, level) else try e.visit(at.dir, at.entry.name, level)) and ok;
-            },
-            .lost => |err| {
-                e.lost(err);
-                ok = false;
-                e.stack.pop();
-            },
-            .leave => |read_error| {
-                if (read_error) |err| {
-                    e.problem(.read_failed, err);
-                    ok = false;
-                }
-                // Post-order: the directory itself.
-                const top = e.stack.top();
-                if (e.stack.parentDir()) |parent| {
-                    ok = (switch (top.data) {
-                        .unstatted => e.chownUnstatted(parent, top.name),
-                        .examined => |st| e.changeOwner(parent, top.name, st, true),
-                    }) and ok;
-                } else |err| {
-                    e.lost(err);
-                    ok = false;
-                }
-                e.stack.pop();
-            },
-        };
-        try e.io.checkCancel();
-        return ok;
-    }
-
-    /// A directory is gone, or something else is found in its place.
-    fn lost(e: *Engine, err: anyerror) void {
-        if (err == error.DirectoryChanged) e.problem(.directory_changed, null) else e.problem(.cannot_read_directory, err);
-    }
-
-    /// One entry of a directory listing.
-    fn visitListed(e: *Engine, parent: Io.Dir, entry: treewalk.Entry, level: usize) (Allocator.Error || Io.Cancelable)!bool {
-        if (!e.canSkipStat() or entry.kind == .unknown) return e.visit(parent, entry.name, level);
-        // Fast path for an entry known only by its listed type.
-        if (entry.kind != .directory) return e.chownUnstatted(parent, entry.name);
-        const dir = e.stack.open(parent, entry.name, false) catch |err| {
-            e.problem(.cannot_read_directory, err);
-            return false;
-        };
-        const opened: ?fsown.Stat = fsown.statHandle(dir.handle) catch null;
-        try e.stack.push(dir, entry.name, false, opened, e.path.items.len, .unstatted);
-        return true;
-    }
-
-    fn chownUnstatted(e: *Engine, parent: Io.Dir, name: []const u8) bool {
-        fsown.chownAt(parent, name, e.opts.uid, e.opts.gid, false) catch |err| {
-            e.problem(if (e.opts.uid != null) .changing_ownership else .changing_group, err);
-            return false;
-        };
-        return true;
-    }
-
-    /// Process one entry. A directory to be walked is made the next one, and is
-    /// changed when `walk` leaves it.
-    fn visit(e: *Engine, parent: Io.Dir, name: []const u8, level: usize) (Allocator.Error || Io.Cancelable)!bool {
-        const st = e.examine(parent, name, level) catch |err| {
-            e.problem(.cannot_access, err);
-            e.describeUnexamined();
-            return false;
-        };
-
-        if (!(e.opts.recurse and st.isDir())) return e.changeOwner(parent, name, st, st.isDir());
-
-        if (e.isRoot(st)) {
-            e.problem(.dangerous_root, null);
-            return false;
+    fn report(e: *Engine, status: ChangeStatus, old: ?fsown.Stat) void {
+        switch (e.opts.verbosity) {
+            .off => return,
+            .changes => if (status != .succeeded) return,
+            .verbose => {},
         }
-        if (e.opts.traversal == .logical) {
-            // A link back to a directory we are inside of: GNU (via fts) does
-            // not descend and does not warn; the entry is changed like a leaf.
-            if (e.stack.contains(st)) return e.changeOwner(parent, name, st, true);
-        }
-
-        const follow_open = e.opts.traversal.follows(level == 0);
-        const dir = e.stack.open(parent, name, follow_open) catch |err| {
-            e.problem(.cannot_read_directory, err);
-            e.describeUnexamined();
-            return false;
-        };
-        _ = e.stack.verify(dir, st) catch |err| {
-            e.lost(err);
-            return false;
-        };
-        try e.stack.push(dir, name, follow_open, st, e.path.items.len, .{ .examined = st });
-        return true;
-    }
-
-    const IdBuf = struct {
-        buf: [12]u8 = undefined,
-        fn fmt(b: *IdBuf, id: u32) []const u8 {
-            return std.fmt.bufPrint(&b.buf, "{d}", .{id}) catch unreachable;
-        }
-    };
-
-    /// An entry that could not be examined: with -v GNU still reports the
-    /// failed attempt, without the old owner.
-    fn describeUnexamined(e: *Engine) void {
-        if (e.opts.verbosity == .verbose) e.describeChange(null, .failed);
-    }
-
-    fn describeChange(e: *Engine, st: ?fsown.Stat, status: ChangeStatus) void {
-        var ou: IdBuf = .{};
-        var og: IdBuf = .{};
-        var nu: IdBuf = .{};
-        var ng: IdBuf = .{};
-        const db = e.opts.db;
+        var numbers: [4][10]u8 = undefined;
         var old_user: ?[]const u8 = null;
         var old_group: ?[]const u8 = null;
-        if (st) |s| {
-            old_user = if (db.userById(s.uid)) |pw| pw.name else ou.fmt(s.uid);
-            old_group = if (db.groupById(s.gid)) |gr| gr.name else og.fmt(s.gid);
+        if (old) |st| {
+            old_user = if (e.opts.db.userById(st.uid)) |u| u.name else decimal(&numbers[0], st.uid);
+            old_group = if (e.opts.db.groupById(st.gid)) |g| g.name else decimal(&numbers[1], st.gid);
         }
-        const new_user: ?[]const u8 = e.opts.user_name orelse if (e.opts.uid) |u| nu.fmt(u) else null;
-        const new_group: ?[]const u8 = e.opts.group_name orelse if (e.opts.gid) |g| ng.fmt(g) else null;
         e.emit(.{ .change = .{
             .path = e.path.items,
             .status = status,
             .old_user = old_user,
             .old_group = old_group,
-            .new_user = new_user,
-            .new_group = new_group,
+            .new_user = e.opts.user_name orelse if (e.opts.uid) |id| decimal(&numbers[2], id) else null,
+            .new_group = e.opts.group_name orelse if (e.opts.gid) |id| decimal(&numbers[3], id) else null,
         } });
     }
 
-    /// GNU `change_file_owner` for a successfully examined entry.
-    /// `st` is what the walk saw (the link itself for a symbolic link in
-    /// physical mode); `is_dir` says the walk treats the entry as a directory.
-    fn changeOwner(e: *Engine, parent: Io.Dir, name: []const u8, st: fsown.Stat, is_dir: bool) bool {
-        const o = e.opts;
-        var ok = true;
-        var file_stats = st;
-
-        // Looking through a symbolic link to learn about its referent.
-        if (o.dereference and st.isLink()) {
-            if (fsown.statAt(parent, name, true)) |s| {
-                file_stats = s;
-            } else |err| {
-                e.problem(.cannot_dereference, err);
-                ok = false;
-            }
-        }
-
-        var do_chown = ok and
-            (o.required_uid == null or o.required_uid.? == file_stats.uid) and
-            (o.required_gid == null or o.required_gid.? == file_stats.gid);
-
-        // A symbolic link to "/" reached while walking with -L.
-        if (ok and is_dir and e.isRoot(file_stats)) {
-            e.problem(.dangerous_root, null);
-            return false;
-        }
-
-        if (do_chown) {
-            var cause: ?anyerror = null;
-            if (!o.dereference) {
-                fsown.chownAt(parent, name, o.uid, o.gid, false) catch |err| {
-                    ok = false;
-                    cause = err;
-                };
-            } else switch (e.restrictedChown(parent, name, file_stats)) {
-                .done => {},
-                .ordinary => fsown.chownAt(parent, name, o.uid, o.gid, true) catch |err| {
-                    ok = false;
-                    cause = err;
-                },
-                .failed => |err| {
-                    ok = false;
-                    cause = err;
-                },
-                .excluded => {
-                    do_chown = false;
-                    ok = false;
-                },
-            }
-            if (do_chown and !ok) e.problem(if (o.uid != null) .changing_ownership else .changing_group, cause);
-        }
-
-        if (o.verbosity != .off) {
-            const changed = (do_chown and ok) and
-                !((o.uid == null or o.uid.? == file_stats.uid) and (o.gid == null or o.gid.? == file_stats.gid));
-            if (changed or o.verbosity == .verbose) {
-                const status: ChangeStatus = if (!ok) .failed else if (!changed) .no_change_requested else .succeeded;
-                e.describeChange(file_stats, status);
-            }
-        }
-        return ok;
+    fn succeeded(e: *Engine, old: fsown.Stat) void {
+        const differs = (e.opts.uid != null and e.opts.uid.? != old.uid) or
+            (e.opts.gid != null and e.opts.gid.? != old.gid);
+        e.report(if (differs) .succeeded else .no_change_requested, old);
     }
 
-    const Restricted = union(enum) { done, ordinary, failed: anyerror, excluded };
+    /// `--from`.
+    fn matches(e: *const Engine, st: fsown.Stat) bool {
+        if (e.opts.required_uid) |id| if (st.uid != id) return false;
+        if (e.opts.required_gid) |id| if (st.gid != id) return false;
+        return true;
+    }
 
-    /// With `--from` and a referent that is a regular file or directory, open
-    /// it, check that it is still the file that was examined and still matches
-    /// the filter, and change it through the descriptor. This closes the window
-    /// in which the name could be swapped for a symbolic link to another file
-    /// (GNU: `restricted_chown`).
-    fn restrictedChown(e: *Engine, parent: Io.Dir, name: []const u8, orig: fsown.Stat) Restricted {
+    /// Whether entries below an operand may be changed or entered on the word
+    /// of the directory listing alone: only when nothing needs their status
+    /// and no link is followed.
+    fn blind(e: *const Engine) bool {
         const o = e.opts;
-        if (o.required_uid == null and o.required_gid == null) return .ordinary;
-        if (!orig.isReg() and !orig.isDir()) return .ordinary;
+        return !o.dereference and o.verbosity == .off and o.traversal != .logical and
+            o.required_uid == null and o.required_gid == null and o.preserve_root == null;
+    }
 
-        if (orig.isDir()) {
-            var d = parent.openDir(e.io, name, .{ .iterate = true }) catch |err| {
-                return if (err == error.AccessDenied) .ordinary else .{ .failed = err };
-            };
-            defer d.close(e.io);
-            const now = fsown.statHandle(d.handle) catch |err| return .{ .failed = err };
-            if (!now.sameFile(orig)) return .excluded;
-            if (!e.stillMatches(now)) return .done;
-            d.setOwner(e.io, o.uid, o.gid) catch |err| return .{ .failed = err };
-            return .done;
+    /// Handle one operand or directory entry: change it, or with `recurse`
+    /// enter it and leave the change for later. `listed` is its type in the
+    /// directory listing.
+    fn visit(e: *Engine, parent: Io.Dir, name: []const u8, listed: Io.File.Kind) (Allocator.Error || Io.Cancelable)!void {
+        const level = e.stack.depth();
+        const follow = e.opts.recurse and e.opts.traversal.follows(level == 0);
+
+        if (level > 0 and listed != .unknown and e.blind()) {
+            if (listed == .directory) return e.enter(parent, name, false, null);
+            fsown.chownAt(parent, name, e.opts.uid, e.opts.gid, false) catch |err| e.changeFailed(err, null);
+            return;
         }
 
-        const f = fsown.openForChange(parent, name, .read) catch |err| blk: {
-            if (err != error.AccessDenied) return .{ .failed = err };
-            break :blk fsown.openForChange(parent, name, .write) catch |err2| {
-                return if (err2 == error.AccessDenied) .ordinary else .{ .failed = err2 };
-            };
+        const st = fsown.statAt(parent, name, follow) catch |err| st: {
+            // a link that leads nowhere is still an entry
+            if (follow and err == error.FileNotFound) {
+                if (fsown.statAt(parent, name, false)) |link| break :st link else |_| {}
+            }
+            return e.fail(.cannot_access, err, null);
         };
-        defer fsown.closeHandle(f);
-        const now = fsown.statHandle(f) catch |err| return .{ .failed = err };
-        if (!now.sameFile(orig)) return .excluded;
-        if (!e.stillMatches(now)) return .done;
-        fsown.chownHandle(f, o.uid, o.gid) catch |err| return .{ .failed = err };
-        return .done;
+        if (!e.opts.recurse or !st.isDir()) return e.change(parent, name, st);
+
+        if (e.opts.preserve_root) |root| {
+            if (st.sameFile(root)) return e.problem(.dangerous_root, null);
+        }
+        // a followed link may lead back up: change it, but do not go round
+        if (e.opts.traversal == .logical and e.stack.contains(st)) return e.change(parent, name, st);
+        return e.enter(parent, name, follow, st);
     }
 
-    fn stillMatches(e: *Engine, st: fsown.Stat) bool {
-        return (e.opts.required_uid == null or e.opts.required_uid.? == st.uid) and
-            (e.opts.required_gid == null or e.opts.required_gid.? == st.gid);
+    fn enter(e: *Engine, parent: Io.Dir, name: []const u8, follow: bool, examined: Examined) (Allocator.Error || Io.Cancelable)!void {
+        const dir = e.stack.open(parent, name, follow) catch |err| return e.fail(.cannot_read_directory, err, null);
+        // Entered blind there is nothing to hold it against, and if it cannot
+        // be examined now the walk goes on and keeps it open.
+        const opened: ?fsown.Stat = if (examined) |st|
+            e.stack.verify(dir, st) catch |err| return e.lost(err)
+        else
+            fsown.statHandle(dir.handle) catch null;
+        try e.stack.push(dir, name, follow, opened, e.path.items.len, examined);
+    }
+
+    /// A directory cannot be examined or opened again, or something else is in
+    /// its place.
+    fn lost(e: *Engine, err: anyerror) void {
+        if (err == error.Canceled) return e.io.recancel();
+        if (err == error.DirectoryChanged) {
+            e.problem(.directory_changed, null);
+        } else {
+            e.problem(.cannot_read_directory, err);
+        }
+    }
+
+    /// Change one file that was found to be `st`.
+    fn change(e: *Engine, parent: Io.Dir, name: []const u8, st: fsown.Stat) void {
+        const follow = e.opts.dereference;
+        var target = st;
+        if (follow and st.isLink()) {
+            target = fsown.statAt(parent, name, true) catch |err| return e.fail(.cannot_dereference, err, st);
+        }
+        if (!e.matches(target)) return e.report(.no_change_requested, target);
+
+        const filtered = e.opts.required_uid != null or e.opts.required_gid != null;
+        if (filtered and follow and (target.isReg() or target.isDir())) {
+            if (e.changeOpened(parent, name, target)) return;
+        }
+        fsown.chownAt(parent, name, e.opts.uid, e.opts.gid, follow) catch |err| return e.changeFailed(err, target);
+        e.succeeded(target);
+    }
+
+    /// `--from` through a descriptor, so that the file which matched is the
+    /// file changed. False when it may not be opened, which does not stop its
+    /// owner from changing it by name.
+    fn changeOpened(e: *Engine, parent: Io.Dir, name: []const u8, expected: fsown.Stat) bool {
+        const handle = e.openFile(parent, name, expected.isDir()) catch |err| switch (err) {
+            error.AccessDenied => return false,
+            else => {
+                e.changeFailed(err, expected);
+                return true;
+            },
+        };
+        defer fsown.closeHandle(handle);
+        const now = fsown.statHandle(handle) catch |err| {
+            e.changeFailed(err, expected);
+            return true;
+        };
+        if (!now.sameFile(expected)) {
+            // another file took the name: it is left alone, and only `-v`
+            // has anything to say
+            e.ok = false;
+            e.report(.failed, expected);
+        } else if (!e.matches(now)) {
+            e.report(.no_change_requested, now);
+        } else if (e.chownOpened(handle, now.isDir())) {
+            e.succeeded(now);
+        } else |err| e.changeFailed(err, now);
+        return true;
+    }
+
+    fn chownOpened(e: *Engine, handle: std.posix.fd_t, is_dir: bool) anyerror!void {
+        // std.Io can do this for a directory; for a file it wants more than
+        // the descriptor
+        if (is_dir) return (Io.Dir{ .handle = handle }).setOwner(e.io, e.opts.uid, e.opts.gid);
+        return fsown.chownHandle(handle, e.opts.uid, e.opts.gid);
+    }
+
+    fn openFile(e: *Engine, parent: Io.Dir, name: []const u8, is_dir: bool) anyerror!std.posix.fd_t {
+        if (is_dir) return (try parent.openDir(e.io, name, .{ .iterate = true })).handle;
+        return fsown.openForChange(parent, name, .read) catch |err| switch (err) {
+            error.AccessDenied => fsown.openForChange(parent, name, .write),
+            else => err,
+        };
+    }
+
+    /// The innermost directory is done: change it, then step out.
+    fn leave(e: *Engine) void {
+        defer e.stack.pop();
+        const frame = e.stack.top();
+        const name = frame.name;
+        const examined = frame.data;
+        const parent = e.stack.parentDir() catch |err| return e.lost(err);
+        if (examined) |st| return e.change(parent, name, st);
+        fsown.chownAt(parent, name, e.opts.uid, e.opts.gid, false) catch |err| e.changeFailed(err, null);
+    }
+
+    fn walk(e: *Engine, operand: []const u8) (Allocator.Error || Io.Cancelable)!void {
+        e.path.clearRetainingCapacity();
+        try e.path.appendSlice(e.gpa, treewalk.displayPath(operand));
+        try e.io.checkCancel();
+        try e.visit(e.stack.base, operand, .unknown);
+        while (e.stack.depth() > 0) {
+            try e.io.checkCancel();
+            switch (try e.stack.step(&e.path)) {
+                .entry => |at| try e.visit(at.dir, at.entry.name, at.entry.kind),
+                .lost => |err| {
+                    e.lost(err);
+                    e.stack.pop();
+                },
+                .leave => |read_error| {
+                    if (read_error) |err| e.problem(.read_failed, err);
+                    e.leave();
+                },
+            }
+        }
     }
 };
+
+fn decimal(buf: *[10]u8, id: u32) []const u8 {
+    return std.fmt.bufPrint(buf, "{d}", .{id}) catch unreachable; // a u32 fits
+}
 
 /// Change ownership of each of `paths`. Returns true when every file was
 /// processed without error. Problems and (with `-c`/`-v`) changes are reported
 /// through `opts.reporter`; the only error is out-of-memory.
 pub fn run(io: Io, gpa: Allocator, opts: Options, paths: []const []const u8) (Allocator.Error || Io.Cancelable)!bool {
-    var e: Engine = .{ .io = io, .gpa = gpa, .opts = opts, .stack = .{ .io = io, .gpa = gpa, .base = opts.base orelse Io.Dir.cwd() } };
-    defer e.path.deinit(gpa);
-    defer e.stack.deinit();
-    var ok = true;
-    for (paths) |p| {
-        e.path.clearRetainingCapacity();
-        try e.path.appendSlice(gpa, treewalk.displayPath(p));
-        ok = (try e.walk(p)) and ok;
-    }
-    return ok;
+    var engine: Engine = .{
+        .io = io,
+        .gpa = gpa,
+        .opts = opts,
+        .stack = .{ .io = io, .gpa = gpa, .base = opts.base orelse Io.Dir.cwd() },
+    };
+    defer engine.path.deinit(gpa);
+    defer engine.stack.deinit();
+    for (paths) |operand| try engine.walk(operand);
+    try io.checkCancel();
+    return engine.ok;
 }
 
-// -- Tests --------------------------------------------------------------------
-
 const testing = std.testing;
-
-const Collector = struct {
-    gpa: Allocator,
-    lines: std.ArrayList([]u8) = .empty,
-
-    fn deinit(c: *Collector) void {
-        for (c.lines.items) |l| c.gpa.free(l);
-        c.lines.deinit(c.gpa);
-    }
-
-    fn onEvent(context: ?*anyopaque, ev: Event) void {
-        const c: *Collector = @ptrCast(@alignCast(context.?));
-        const line = switch (ev) {
-            .change => |ch| std.fmt.allocPrint(c.gpa, "{t} {s}", .{ ch.status, ch.path }),
-            .problem => |p| std.fmt.allocPrint(c.gpa, "problem:{t} {s}", .{ p.kind, p.path }),
-        } catch @panic("OOM");
-        c.lines.append(c.gpa, line) catch @panic("OOM");
-    }
-
-    fn expect(c: *Collector, expected: []const []const u8) !void {
-        try testing.expectEqual(expected.len, c.lines.items.len);
-        for (expected, c.lines.items) |want, got| try testing.expectEqualStrings(want, got);
-    }
-};
 
 fn emptyDb() !userdb.Db {
     return userdb.Db.fromText(testing.allocator, "", "");
 }
 
-/// Own gid of a file, for building "change to the group it already has" cases.
 fn ownGid(dir: Io.Dir, name: []const u8) !u32 {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
     return (try fsown.statAt(dir, name, true)).gid;
 }
+
+/// Events as one line each.
+const Collector = struct {
+    gpa: Allocator,
+    lines: std.ArrayList([]u8) = .empty,
+
+    fn deinit(c: *Collector) void {
+        for (c.lines.items) |line| c.gpa.free(line);
+        c.lines.deinit(c.gpa);
+    }
+
+    fn onEvent(context: ?*anyopaque, event: Event) void {
+        const c: *Collector = @ptrCast(@alignCast(context.?));
+        const line = switch (event) {
+            .change => |ch| std.fmt.allocPrint(c.gpa, "{t} {s}", .{ ch.status, ch.path }),
+            .problem => |p| std.fmt.allocPrint(c.gpa, "problem:{t} {s}", .{ p.kind, p.path }),
+        } catch @panic("out of memory");
+        c.lines.append(c.gpa, line) catch @panic("out of memory");
+    }
+
+    fn expect(c: *const Collector, want: []const []const u8) !void {
+        try testing.expectEqual(want.len, c.lines.items.len);
+        for (want, c.lines.items) |w, line| try testing.expectEqualStrings(w, line);
+    }
+};
 
 test "recursive walk reports children before their directory" {
     var tmp = testing.tmpDir(.{});

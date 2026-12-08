@@ -1,25 +1,18 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
-//! Changing file mode bits: the engine behind chmod.
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
+//! The engine of chmod: examine, change, then descend, reporting as events.
 //!
-//! References:
-//!   - POSIX.1-2024 chmod:
-//!     https://pubs.opengroup.org/onlinepubs/9799919799/utilities/chmod.html
-//!     (-R, -H, -L, -P; the mode grammar is in `mode.zig`).
-//!   - GNU coreutils 9.7 manual, "chmod invocation" (-c, -f, -v, -h,
-//!     --reference, --preserve-root), and observed GNU 9.7 behaviour
-//!     (test/test_chmod.sh). Independent implementation.
+//! Written from POSIX.1-2024 chmod, the GNU coreutils manual ("chmod
+//! invocation", "Traversing symlinks"), chmod(2), fchmodat(2), open(2), the
+//! interfaces of `mode.zig`, `treewalk.zig` and `fsown.zig`, and the output
+//! and system calls observed from the previous util-unix build.
 //!
-//! GNU details kept: symbolic modes without a `who` honour the umask; octal
-//! modes of fewer than five digits leave the set-user-ID and set-group-ID bits
-//! of a directory alone; symbolic links met while recursing are skipped
-//! unless -L; the mode of a symbolic link itself cannot be changed.
-//!
-//! `run` handles one command-line operand (recursively with `recurse`), works
-//! relative to open directories, and reports everything through `Reporter`
-//! events. It never prints. A directory is changed before its contents
-//! (pre-order, as fts does for chmod).
+//! A directory is changed before it is opened, so that a mode can grant the
+//! access the walk needs. Entries are named relative to open directories, no
+//! call follows a link that was not seen as one, and a directory is entered
+//! only if what was opened is what was examined.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const mode_mod = @import("mode.zig");
@@ -47,7 +40,7 @@ pub const Change = union(enum) {
 
 /// True when `text` is a valid MODE operand.
 pub fn validMode(text: []const u8) bool {
-    return mode_mod.apply(text, 0o644, false, 0) != null;
+    return mode_mod.apply(text, 0, false, 0) != null;
 }
 
 pub const ProblemKind = enum {
@@ -133,243 +126,220 @@ pub const Options = struct {
 /// needs no /proc; if "/" itself cannot be examined the answer is yes, so a
 /// caller that guards on it fails closed.
 pub fn isRoot(io: Io, path: []const u8) bool {
-    if (path.len > 0 and std.mem.indexOfNone(u8, path, "/") == null) return true;
-    if (fsown.statAt(Io.Dir.cwd(), "/", true)) |root| {
-        // a path that cannot be examined is not walked either
-        const st = fsown.statAt(Io.Dir.cwd(), path, true) catch return false;
-        return st.sameFile(root);
-    } else |err| {
-        if (err != error.Unsupported) return true;
-    }
-    // elsewhere, compare resolved path names
-    var buf: [Io.Dir.max_path_bytes]u8 = undefined;
-    const n = Io.Dir.cwd().realPathFile(io, path, &buf) catch return false;
-    return std.mem.eql(u8, buf[0..n], "/");
-}
-
-/// Process one operand. Returns true when nothing failed. `gpa` holds the
-/// display path during a walk.
-pub fn run(io: Io, gpa: Allocator, path: []const u8, opts: Options) (Allocator.Error || Io.Cancelable)!bool {
-    var e: Engine = .{ .io = io, .gpa = gpa, .opts = opts, .stack = .{ .io = io, .gpa = gpa, .base = opts.base orelse Io.Dir.cwd() } };
-    defer e.path.deinit(gpa);
-    defer e.stack.deinit();
-    try e.path.appendSlice(gpa, path);
-    return e.walk(path);
+    // nothing to examine for a name that is only slashes
+    if (path.len > 0 and std.mem.allEqual(u8, path, '/')) return true;
+    const cwd = Io.Dir.cwd();
+    const root = fsown.statAt(cwd, "/", true) catch |err| switch (err) {
+        // no device and inode to compare: resolve the name instead
+        error.Unsupported => {
+            var buf: [Io.Dir.max_path_bytes]u8 = undefined;
+            const len = cwd.realPathFile(io, path, &buf) catch return false;
+            return std.mem.eql(u8, buf[0..len], "/");
+        },
+        else => return true,
+    };
+    const st = fsown.statAt(cwd, path, true) catch return false;
+    return st.sameFile(root);
 }
 
 const Engine = struct {
     io: Io,
-    gpa: Allocator,
     opts: Options,
-    /// Display path of the entry being processed ("dir/sub/file").
-    path: std.ArrayList(u8) = .empty,
-    /// The directories the walk is inside.
     stack: treewalk.Stack(void),
+    /// The current file as shown to the user.
+    path: std.ArrayList(u8) = .empty,
+    ok: bool = true,
 
-    fn emit(e: *Engine, ev: Event) void {
-        e.opts.reporter.on_event(e.opts.reporter.context, ev);
+    fn emit(e: *Engine, event: Event) void {
+        e.opts.reporter.on_event(e.opts.reporter.context, event);
     }
 
     fn problem(e: *Engine, kind: ProblemKind, cause: ?anyerror) void {
+        // not a failure of the file: leave the request for `checkCancel`
         if (cause) |err| if (err == error.Canceled) return e.io.recancel();
-        if (e.opts.quiet) return;
-        e.emit(.{ .problem = .{ .kind = kind, .path = e.path.items, .cause = cause } });
+        e.ok = false;
+        if (!e.opts.quiet or kind == .dangerous_root) {
+            e.emit(.{ .problem = .{ .kind = kind, .path = e.path.items, .cause = cause } });
+        }
     }
 
-    /// A directory is gone, or something else is found in its place.
-    fn lost(e: *Engine, err: anyerror) void {
-        if (err == error.DirectoryChanged) e.problem(.directory_changed, null) else e.problem(.cannot_read_directory, err);
-    }
-
-    fn skippedLink(e: *Engine) void {
-        if (e.opts.verbosity == .verbose) e.emit(.{ .link_skipped = e.path.items });
-    }
-
-    /// With -v the failed attempt is also named on standard output.
-    fn couldNotAccess(e: *Engine) void {
+    /// A file of which nothing is known, so that nothing is done to it.
+    fn inaccessible(e: *Engine, kind: ProblemKind, cause: anyerror) void {
+        if (cause == error.Canceled) return e.io.recancel();
+        e.problem(kind, cause);
         if (e.opts.verbosity == .verbose) e.emit(.{ .could_not_access = e.path.items });
     }
 
-    fn follows(e: *Engine, is_arg: bool) bool {
-        if (e.opts.no_dereference) return false;
-        // -H, -L and -P say how to recurse; without that they mean nothing
-        if (!e.opts.recurse or e.opts.dereference_links) return true;
-        return e.opts.traversal.follows(is_arg);
-    }
+    /// Handle one operand or directory entry.
+    fn visit(e: *Engine, parent: Io.Dir, name: []const u8) (Allocator.Error || Io.Cancelable)!void {
+        const o = e.opts;
+        const operand = e.stack.depth() == 0;
+        var st = parent.statFile(e.io, name, .{ .follow_symlinks = false }) catch |err|
+            return e.inaccessible(.cannot_access, err);
+        const is_link = st.kind == .sym_link;
+        // whether a link to a directory is walked into
+        const walks = o.recurse and o.traversal.follows(operand);
+        var change = true;
 
-    /// Change the operand `path` and, with `recurse`, everything under it.
-    fn walk(e: *Engine, path: []const u8) (Allocator.Error || Io.Cancelable)!bool {
-        var ok = try e.visit(e.stack.base, path, true);
-        while (e.stack.depth() > 0) switch (blk: {
-            try e.io.checkCancel();
-            break :blk try e.stack.step(&e.path);
-        }) {
-            .entry => |at| ok = (try e.visit(at.dir, at.entry.name, false)) and ok,
-            .lost => |err| {
-                e.lost(err);
-                ok = false;
-                e.stack.pop();
-            },
-            .leave => |read_error| {
-                if (read_error) |err| {
-                    e.problem(.read_failed, err);
-                    ok = false;
-                }
-                e.stack.pop();
-            },
-        };
-        try e.io.checkCancel();
-        return ok;
-    }
-
-    /// Change one entry and, with `recurse`, make a directory the next one to
-    /// walk. `name` is relative to `parent`.
-    fn visit(e: *Engine, parent: Io.Dir, name: []const u8, is_arg: bool) (Allocator.Error || Io.Cancelable)!bool {
-        const follow = e.follows(is_arg);
-        // What the entry itself is, before any link is followed.
-        const lst = parent.statFile(e.io, name, .{ .follow_symlinks = false }) catch |err| {
-            e.problem(.cannot_access, err);
-            e.couldNotAccess();
-            return false;
-        };
-        // Symbolic links met while recursing are skipped unless -L.
-        const passed_by = !is_arg and e.opts.traversal != .logical;
-        if (lst.kind == .sym_link and passed_by and !e.opts.dereference_links) {
-            e.skippedLink();
-            return true;
-        }
-        // chmod cannot change a symlink's own mode: leave it, as GNU does.
-        // With -h that says nothing about walking: -R still goes through a
-        // link to a directory where -H or -L says so.
-        const walk_only = lst.kind == .sym_link and !follow;
-        if (walk_only) {
-            e.skippedLink();
-            if (!(e.opts.no_dereference and e.opts.recurse and e.opts.traversal.follows(is_arg))) return true;
-            const target = parent.statFile(e.io, name, .{}) catch |err| {
-                treewalk.keepCancel(e.io, err);
-                return true;
-            };
-            if (target.kind != .directory) return true;
-        }
-        const st = if (lst.kind == .sym_link)
-            parent.statFile(e.io, name, .{}) catch |err| {
-                const dangling: ProblemKind = if (passed_by) .cannot_dereference else .dangling_symlink;
-                e.problem(if (err == error.FileNotFound) dangling else .cannot_access, err);
-                e.couldNotAccess();
-                return false;
+        if (is_link) {
+            // whether the mode of what the link names is to be changed
+            change = !o.no_dereference and
+                (!o.recurse or o.traversal.follows(operand) or o.dereference_links);
+            if (!change) {
+                if (o.verbosity == .verbose) e.emit(.{ .link_skipped = e.path.items });
+                if (!walks) return;
+                // a link only to be walked through may lead nowhere
+                const named = parent.statFile(e.io, name, .{}) catch |err| return treewalk.keepCancel(e.io, err);
+                if (named.kind != .directory) return;
             }
-        else
-            lst;
-        // Links are looked through only for the operand the user named and for
-        // an entry that was a link when examined. Anything else that turns into
-        // a link before we act (another process can do that in a directory it
-        // may write to) must not lead the change somewhere else.
-        const through_link = (follow or walk_only) and (is_arg or lst.kind == .sym_link);
-        // a link that is followed only to change what it names is not walked
-        const descend = e.opts.recurse and st.kind == .directory and (lst.kind != .sym_link or e.opts.traversal.follows(is_arg));
-        // Which directory was examined, to compare with the one opened below.
-        // Linux only; elsewhere the no-follow open is the whole protection.
-        const examined: ?fsown.Stat = if (descend) fsown.statAt(parent, name, through_link) catch null else null;
-
-        if (descend) if (e.opts.preserve_root) |root| {
-            // not knowing which directory this is counts as a refusal
-            const seen = examined orelse {
-                e.problem(.cannot_access, error.Unexpected);
-                return false;
+            st = parent.statFile(e.io, name, .{}) catch |err| {
+                const kind: ProblemKind = if (err != error.FileNotFound)
+                    .cannot_access
+                else if (o.recurse and !o.traversal.follows(operand))
+                    .cannot_dereference
+                else
+                    .dangling_symlink;
+                return e.inaccessible(kind, err);
             };
-            if (seen.sameFile(root)) {
-                e.emit(.{ .problem = .{ .kind = .dangerous_root, .path = e.path.items } });
-                return false;
-            }
-        };
+        }
 
-        const ok = walk_only or e.apply(parent, name, st, through_link);
-
-        // A link back to a directory we are inside of: GNU (through fts) does
-        // not descend and does not warn; the entry is changed like a leaf.
-        // Without this, -L recurses until the stack or the descriptors run out,
-        // and with two such links takes practically forever.
-        if (examined) |seen| if (e.stack.contains(seen)) return ok;
-
+        const descend = o.recurse and st.kind == .directory and (!is_link or walks);
+        const follow = is_link or (operand and !o.no_dereference and o.traversal.follows(true));
+        var identity: ?fsown.Stat = null;
         if (descend) {
-            const dir = e.stack.open(parent, name, through_link) catch |err| {
-                e.problem(.cannot_read_directory, err);
-                return false;
-            };
-            if (examined) |before| _ = e.stack.verify(dir, before) catch |err| {
-                e.lost(err);
-                return false;
-            };
-            try e.stack.push(dir, name, through_link, examined, e.path.items.len, {});
+            identity = fsown.statAt(parent, name, follow) catch null;
+            // before the change, so that "/" is refused untouched
+            if (o.preserve_root) |root| {
+                // without an identity the guard cannot be applied
+                const id = identity orelse return e.problem(.cannot_access, error.Unexpected);
+                if (id.sameFile(root)) return e.problem(.dangerous_root, null);
+            }
         }
-        return ok;
+
+        // Only what was seen to be a link is followed, except for an operand
+        // that is to be taken as the caller named it.
+        const as_named = operand and !o.no_dereference and (!o.recurse or o.traversal.follows(true));
+        if (change) e.setMode(parent, name, st, is_link or as_named);
+        if (!descend) return;
+
+        // a link, or a mount, may lead back up
+        if (identity) |id| if (e.stack.contains(id)) return;
+        const dir = e.stack.open(parent, name, follow) catch |err| return e.problem(.cannot_read_directory, err);
+        if (identity) |id| {
+            _ = e.stack.verify(dir, id) catch |err| return e.lost(err);
+        } else if (comptime builtin.os.tag == .linux) {
+            // The name could not be examined a second time: the first look
+            // still has to agree with what was opened.
+            const opened = e.stack.verify(dir, null) catch |err| return e.lost(err);
+            if (opened.ino != st.inode) {
+                dir.close(e.io);
+                return e.problem(.directory_changed, null);
+            }
+        }
+        try e.stack.push(dir, name, follow, identity, e.path.items.len, {});
     }
 
-    /// Compute and set the new mode of one entry whose status is `st`.
-    fn apply(e: *Engine, parent: Io.Dir, name: []const u8, st: Io.File.Stat, follow: bool) bool {
-        const old: u16 = @intCast(st.permissions.toMode() & 0o7777);
-        const is_dir = st.kind == .directory;
-        var new: u16 = undefined;
-        var text: ?[]const u8 = null;
-        switch (e.opts.change) {
-            .fixed => |bits| new = bits,
-            .mode_text => |t| {
-                text = t;
-                new = mode_mod.apply(t, old, is_dir, e.opts.umask) orelse unreachable; // checked by validMode
-            },
-        }
+    fn setMode(e: *Engine, parent: Io.Dir, name: []const u8, st: Io.File.Stat, follow: bool) void {
+        // a system without mode bits has nothing to compute from
+        if (comptime !@hasDecl(Io.File.Permissions, "toMode")) {
+            return e.problem(.changing_permissions, error.OperationUnsupported);
+        } else {
+            const old: u16 = @intCast(st.permissions.toMode() & 0o7777);
+            const is_dir = st.kind == .directory;
+            const new = switch (e.opts.change) {
+                .fixed => |bits| bits,
+                .mode_text => |text| mode_mod.apply(text, old, is_dir, e.opts.umask) orelse {
+                    e.ok = false; // the caller did not check `validMode`
+                    return;
+                },
+            };
+            parent.setFilePermissions(e.io, name, .fromMode(new), .{ .follow_symlinks = follow }) catch |err|
+                return e.problem(.changing_permissions, err);
 
-        // Always set, even when the mode looks unchanged: GNU chmod 9.7 calls
-        // fchmodat unconditionally (src/chmod.c, process_file).
-        parent.setFilePermissions(e.io, name, .fromMode(new), .{ .follow_symlinks = follow }) catch |err| {
-            e.problem(.changing_permissions, err);
-            return false;
-        };
-
-        switch (e.opts.verbosity) {
-            .off => {},
-            .changes => if (old != new) e.emit(.{ .changed = .{ .path = e.path.items, .old = old, .new = new } }),
-            .verbose => e.emit(.{ .changed = .{ .path = e.path.items, .old = old, .new = new } }),
-        }
-
-        // Bits the mode asked to clear that the umask made it leave.
-        if (text) |t| if (e.opts.report_umask and !std.ascii.isDigit(t[0])) {
-            const wanted = mode_mod.apply(t, old, is_dir, 0) orelse unreachable;
-            if (new & ~wanted & 0o777 != 0) {
-                if (!e.opts.quiet) e.emit(.{ .umask_kept = .{ .path = e.path.items, .got = new, .wanted = wanted } });
-                return false;
+            if (e.opts.verbosity == .verbose or (e.opts.verbosity == .changes and old != new)) {
+                e.emit(.{ .changed = .{ .path = e.path.items, .old = old, .new = new } });
             }
-        };
-        return true;
+            if (e.opts.report_umask and e.opts.change == .mode_text) {
+                const wanted = mode_mod.apply(e.opts.change.mode_text, old, is_dir, 0).?;
+                if (new & ~wanted != 0) {
+                    e.ok = false;
+                    if (!e.opts.quiet) e.emit(.{ .umask_kept = .{ .path = e.path.items, .got = new, .wanted = wanted } });
+                }
+            }
+        }
+    }
+
+    /// A directory cannot be opened again, or something else is in its place.
+    fn lost(e: *Engine, err: anyerror) void {
+        if (err == error.DirectoryChanged) {
+            e.problem(.directory_changed, null);
+        } else {
+            e.problem(.cannot_read_directory, err);
+        }
+    }
+
+    fn walk(e: *Engine, operand: []const u8) (Allocator.Error || Io.Cancelable)!void {
+        try e.path.appendSlice(e.stack.gpa, operand);
+        try e.io.checkCancel();
+        try e.visit(e.stack.base, operand);
+        while (e.stack.depth() > 0) {
+            try e.io.checkCancel();
+            switch (try e.stack.step(&e.path)) {
+                .entry => |at| try e.visit(at.dir, at.entry.name),
+                .lost => |err| {
+                    e.lost(err);
+                    e.stack.pop();
+                },
+                .leave => |read_error| {
+                    if (read_error) |err| e.problem(.read_failed, err);
+                    e.stack.pop();
+                },
+            }
+        }
+        try e.io.checkCancel();
     }
 };
 
-// -- tests ---------------------------------------------------------------------
+/// Process one operand. Returns true when nothing failed. `gpa` holds the
+/// display path during a walk.
+pub fn run(io: Io, gpa: Allocator, path: []const u8, opts: Options) (Allocator.Error || Io.Cancelable)!bool {
+    var engine: Engine = .{
+        .io = io,
+        .opts = opts,
+        .stack = .{ .io = io, .gpa = gpa, .base = opts.base orelse Io.Dir.cwd() },
+    };
+    defer engine.path.deinit(gpa);
+    defer engine.stack.deinit();
+    try engine.walk(path);
+    return engine.ok;
+}
 
 const testing = std.testing;
 
+/// Events as one line each.
 const Log = struct {
     list: std.ArrayList([]u8) = .empty,
 
-    fn deinit(l: *Log) void {
-        for (l.list.items) |s| testing.allocator.free(s);
-        l.list.deinit(testing.allocator);
+    fn deinit(log: *Log) void {
+        for (log.list.items) |line| testing.allocator.free(line);
+        log.list.deinit(testing.allocator);
     }
 
-    fn on(ctx: ?*anyopaque, ev: Event) void {
-        const l: *Log = @ptrCast(@alignCast(ctx.?));
-        const line = switch (ev) {
-            .changed => |c| std.fmt.allocPrint(testing.allocator, "changed {s} {o:0>4}->{o:0>4}", .{ c.path, c.old, c.new }),
-            .could_not_access => |p| std.fmt.allocPrint(testing.allocator, "noaccess {s}", .{p}),
-            .link_skipped => |p| std.fmt.allocPrint(testing.allocator, "skipped {s}", .{p}),
-            .problem => |p| std.fmt.allocPrint(testing.allocator, "problem {s} {s}", .{ @tagName(p.kind), p.path }),
-            .umask_kept => |u| std.fmt.allocPrint(testing.allocator, "umask {s} {o:0>4} {o:0>4}", .{ u.path, u.got, u.wanted }),
-        } catch @panic("oom");
-        l.list.append(testing.allocator, line) catch @panic("oom");
+    fn reporter(log: *Log) Reporter {
+        return .{ .context = log, .on_event = on };
     }
 
-    fn reporter(l: *Log) Reporter {
-        return .{ .context = l, .on_event = on };
+    fn on(context: ?*anyopaque, event: Event) void {
+        const log: *Log = @ptrCast(@alignCast(context.?));
+        const gpa = testing.allocator;
+        const line = switch (event) {
+            .changed => |c| std.fmt.allocPrint(gpa, "changed {s} {o:0>4}->{o:0>4}", .{ c.path, c.old, c.new }),
+            .could_not_access => |p| std.fmt.allocPrint(gpa, "inaccessible {s}", .{p}),
+            .link_skipped => |p| std.fmt.allocPrint(gpa, "skipped {s}", .{p}),
+            .problem => |p| std.fmt.allocPrint(gpa, "problem {t} {s}", .{ p.kind, p.path }),
+            .umask_kept => |u| std.fmt.allocPrint(gpa, "umask {s} {o:0>4} {o:0>4}", .{ u.path, u.got, u.wanted }),
+        } catch @panic("out of memory");
+        log.list.append(gpa, line) catch @panic("out of memory");
     }
 };
 
@@ -378,11 +348,69 @@ fn modeOf(dir: Io.Dir, name: []const u8) !u16 {
     return @intCast(st.permissions.toMode() & 0o7777);
 }
 
+/// "d" with a file, a subdirectory and a link to a file outside it.
 fn makeTree(tmp: *testing.TmpDir) !void {
-    try tmp.dir.createDirPath(testing.io, "d/sub");
-    try tmp.dir.writeFile(testing.io, .{ .sub_path = "d/a", .data = "" });
-    try tmp.dir.writeFile(testing.io, .{ .sub_path = "d/sub/b", .data = "" });
-    try tmp.dir.symLink(testing.io, "a", "d/link", .{});
+    const io = testing.io;
+    try tmp.dir.createDirPath(io, "d/sub");
+    try tmp.dir.writeFile(io, .{ .sub_path = "d/a", .data = "" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "d/sub/b", .data = "" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "outside", .data = "" });
+    try tmp.dir.symLink(io, "../outside", "d/link", .{});
+}
+
+/// Replace "d/sub" once it has been examined and before it is opened, and
+/// require the walk to leave the replacement's contents alone.
+fn expectSwapContained(traversal: Traversal, replacement: enum { link, other_directory }) !void {
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(io, "d/sub");
+    try tmp.dir.createDir(io, "victim", .default_dir);
+    try tmp.dir.writeFile(io, .{ .sub_path = "victim/canary", .data = "" });
+    try tmp.dir.setFilePermissions(io, "victim/canary", .fromMode(0o600), .{});
+
+    const Swap = struct {
+        dir: Io.Dir,
+        to_link: bool,
+        done: bool = false,
+        refused: bool = false,
+
+        fn on(context: ?*anyopaque, event: Event) void {
+            const s: *@This() = @ptrCast(@alignCast(context.?));
+            switch (event) {
+                // reported after the change and before the directory is opened
+                .changed => |c| if (std.mem.eql(u8, c.path, "d/sub")) s.swap() catch @panic("swap failed"),
+                .problem => |p| if (std.mem.eql(u8, p.path, "d/sub")) {
+                    s.refused = true;
+                },
+                else => {},
+            }
+        }
+
+        fn swap(s: *@This()) !void {
+            try s.dir.rename("d/sub", s.dir, "moved", testing.io);
+            if (s.to_link) {
+                try s.dir.symLink(testing.io, "../victim", "d/sub", .{ .is_directory = true });
+            } else {
+                try s.dir.rename("victim", s.dir, "d/sub", testing.io);
+            }
+            s.done = true;
+        }
+    };
+    var swap: Swap = .{ .dir = tmp.dir, .to_link = replacement == .link };
+    const ok = try run(io, testing.allocator, "d", .{
+        .change = .{ .fixed = 0o755 },
+        .recurse = true,
+        .traversal = traversal,
+        .verbosity = .verbose,
+        .reporter = .{ .context = &swap, .on_event = Swap.on },
+        .base = tmp.dir,
+    });
+    try testing.expect(swap.done);
+    try testing.expect(swap.refused);
+    try testing.expect(!ok);
+    const canary = if (swap.to_link) "victim/canary" else "d/sub/canary";
+    try testing.expectEqual(@as(u16, 0o600), try modeOf(tmp.dir, canary));
 }
 
 test "octal mode on one file, reported with -v and -c" {
@@ -498,47 +526,6 @@ test "--reference style fixed bits and a dangling link argument" {
     try testing.expect(try run(testing.io, testing.allocator, "dang", opts));
 }
 
-/// Replaces the directory `tree/sub` the moment its change is reported, which is
-/// after the walk examined and changed it and before it opens it.
-const Swap = struct {
-    dir: Io.Dir,
-    with: enum { link, other_directory },
-    done: bool = false,
-
-    fn on(ctx: ?*anyopaque, ev: Event) void {
-        const s: *Swap = @ptrCast(@alignCast(ctx.?));
-        if (s.done or ev != .changed or !std.mem.eql(u8, ev.changed.path, "tree/sub")) return;
-        s.done = true;
-        s.dir.rename("tree/sub", s.dir, "moved", testing.io) catch @panic("rename");
-        switch (s.with) {
-            .link => s.dir.symLink(testing.io, "../victim", "tree/sub", .{}) catch @panic("symlink"),
-            .other_directory => s.dir.rename("victim", s.dir, "tree/sub", testing.io) catch @panic("rename"),
-        }
-    }
-};
-
-fn expectSwapContained(traversal: Traversal, with: @TypeOf(@as(Swap, undefined).with)) !void {
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    try tmp.dir.createDirPath(testing.io, "tree/sub");
-    try tmp.dir.createDir(testing.io, "victim", .default_dir);
-    try tmp.dir.writeFile(testing.io, .{ .sub_path = "victim/secret", .data = "" });
-    try tmp.dir.setFilePermissions(testing.io, "victim/secret", .fromMode(0o600), .{});
-    var swap: Swap = .{ .dir = tmp.dir, .with = with };
-    const ok = try run(testing.io, testing.allocator, "tree", .{
-        .change = .{ .fixed = 0o755 },
-        .recurse = true,
-        .traversal = traversal,
-        .verbosity = .verbose,
-        .reporter = .{ .context = &swap, .on_event = Swap.on },
-        .base = tmp.dir,
-    });
-    try testing.expect(swap.done);
-    try testing.expect(!ok);
-    const secret = if (with == .link) "victim/secret" else "tree/sub/secret";
-    try testing.expectEqual(@as(u16, 0o600), try modeOf(tmp.dir, secret));
-}
-
 test "a subdirectory swapped for a symlink during the walk is not followed" {
     try expectSwapContained(.command_line, .link);
     try expectSwapContained(.physical, .link);
@@ -547,7 +534,7 @@ test "a subdirectory swapped for a symlink during the walk is not followed" {
 }
 
 test "a subdirectory swapped for another directory during the walk is not entered" {
-    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
     try expectSwapContained(.command_line, .other_directory);
 }
 
@@ -559,7 +546,7 @@ test "isRoot recognises every spelling of the root directory" {
 }
 
 test "preserve_root stops the walk at that directory however it is reached" {
-    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     try tmp.dir.createDirPath(testing.io, "tree");
@@ -592,7 +579,7 @@ test "preserve_root stops the walk at that directory however it is reached" {
 }
 
 test "-L does not descend into a directory it is already inside" {
-    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     try tmp.dir.createDirPath(testing.io, "d/sub");

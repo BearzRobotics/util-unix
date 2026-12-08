@@ -1,25 +1,13 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
-//! Parsing of `[OWNER][:[GROUP]]` specifications, as used by chown, chgrp and
-//! `chown --from`.
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
+//! The OWNER[:GROUP] operand of chown and chgrp.
 //!
-//! Reference: GNU coreutils 9.7 manual, "chown invocation" and
-//! "Disambiguating names and IDs"; POSIX.1-2024 `chown` (owner[:group] with
-//! numeric ids and names); gnulib `lib/userspec.c` (read as the behavioural
-//! reference for the corner cases below, not copied).
-//!
-//! Rules, in order:
-//!  - The separator is the first ':'. If there is no ':' and the whole spec is
-//!    not a user name, a '.' is tried as an old-style separator and succeeds
-//!    with `warn_dot` set ("'.' should be ':'").
-//!  - A part that names an existing user (group) is that user (group), even if
-//!    it looks like a number. Otherwise a decimal number is taken as an id. A
-//!    leading '+' skips the name lookup and forces the numeric reading.
-//!  - "OWNER:" (separator, empty group) means OWNER's login group; it needs
-//!    OWNER to exist as a name.
-//!  - Missing parts mean "unchanged" (null).
+//! Written from POSIX.1-2024 chown, the GNU coreutils manual ("chown
+//! invocation", "Disambiguating names and IDs"), and the observed behaviour of
+//! the previous util-unix build over made-up account databases.
 
 const std = @import("std");
 const userdb = @import("userdb.zig");
+const num = @import("num.zig");
 
 pub const Mode = enum {
     /// `[OWNER][:GROUP]` (chown, chown --from).
@@ -51,109 +39,112 @@ pub fn errorText(e: ParseError) []const u8 {
     };
 }
 
+/// The id that chown(2) reads as "leave unchanged", so it can name nobody.
+const unchanged = std.math.maxInt(u32);
+
+/// A decimal id: blanks and one '+' may come first, nothing may follow.
+fn numericId(text: []const u8) ?u32 {
+    var digits = std.mem.trimStart(u8, text, &std.ascii.whitespace);
+    if (std.mem.startsWith(u8, digits, "+")) digits = digits[1..];
+    // the integer parser would take a second sign
+    if (digits.len == 0 or !std.ascii.isDigit(digits[0])) return null;
+    const id = num.parseInt(u32, digits, 10) catch return null;
+    return if (id == unchanged) null else id;
+}
+
+/// A leading '+' says the text is a number, whatever the database holds.
+fn mayBeName(text: []const u8) bool {
+    return text.len > 0 and text[0] != '+';
+}
+
+fn setUser(db: *const userdb.Db, text: []const u8, out: *Parsed) ParseError!void {
+    if (mayBeName(text)) if (db.userByName(text)) |user| {
+        // an account with that id is refused, not reread as a number
+        if (user.uid == unchanged) return error.InvalidUser;
+        out.uid = user.uid;
+        out.user_name = text;
+        return;
+    };
+    out.uid = numericId(text) orelse return error.InvalidUser;
+}
+
+fn setGroup(db: *const userdb.Db, text: []const u8, out: *Parsed) ParseError!void {
+    if (mayBeName(text)) if (db.groupByName(text)) |group| {
+        if (group.gid == unchanged) return error.InvalidGroup;
+        out.gid = group.gid;
+        out.group_name = text;
+        return;
+    };
+    out.gid = numericId(text) orelse return error.InvalidGroup;
+}
+
+/// "OWNER:": the owner and the login group the database gives them, which
+/// takes a name.
+fn setLogin(db: *const userdb.Db, text: []const u8, out: *Parsed) ParseError!void {
+    if (!mayBeName(text)) return error.InvalidSpec;
+    const user = db.userByName(text) orelse return error.InvalidSpec;
+    if (user.uid == unchanged) return error.InvalidUser;
+    if (user.gid == unchanged) return error.InvalidGroup;
+    out.uid = user.uid;
+    out.user_name = text;
+    out.gid = user.gid;
+    // a group without a name is shown by number
+    out.group_name = if (db.groupById(user.gid)) |group| group.name else null;
+}
+
+fn parsePair(db: *const userdb.Db, owner: []const u8, group: []const u8) ParseError!Parsed {
+    var out: Parsed = .{};
+    if (group.len == 0) {
+        if (owner.len > 0) try setLogin(db, owner, &out);
+    } else {
+        if (owner.len > 0) try setUser(db, owner, &out);
+        try setGroup(db, group, &out);
+    }
+    return out;
+}
+
 /// Parse `spec`. `db` supplies the user and group names.
 pub fn parse(db: *const userdb.Db, spec: []const u8, mode: Mode) ParseError!Parsed {
-    const colon: ?usize = if (mode == .user_and_group) std.mem.indexOfScalar(u8, spec, ':') else null;
-    if (withSeparator(db, spec, colon)) |parsed| return parsed else |first| {
-        if (mode == .user_and_group and colon == null) {
-            if (std.mem.indexOfScalar(u8, spec, '.')) |dot| {
-                if (withSeparator(db, spec, dot)) |parsed| {
-                    var p = parsed;
-                    p.warn_dot = true;
-                    return p;
-                } else |_| {}
-            }
+    if (mode == .user_and_group) {
+        if (std.mem.indexOfScalar(u8, spec, ':')) |colon| {
+            return parsePair(db, spec[0..colon], spec[colon + 1 ..]);
         }
-        return first;
     }
+    var out: Parsed = .{};
+    if (spec.len == 0) return out;
+    setUser(db, spec, &out) catch |err| {
+        // The old "OWNER.GROUP". Names may contain dots, so this comes second,
+        // and only the first dot is tried.
+        if (mode == .user_only) return err;
+        const dot = std.mem.indexOfScalar(u8, spec, '.') orelse return err;
+        var pair = parsePair(db, spec[0..dot], spec[dot + 1 ..]) catch return err;
+        pair.warn_dot = true;
+        return pair;
+    };
+    return out;
 }
 
 /// Parse the operand of chgrp: a group by name or number, or nothing. The
 /// result borrows from `spec`.
 pub fn parseGroup(db: *const userdb.Db, spec: []const u8) ParseError!Parsed {
     var out: Parsed = .{};
-    if (spec.len != 0) try resolveGroup(db, spec, &out);
+    if (spec.len > 0) try setGroup(db, spec, &out);
     return out;
 }
-
-fn resolveGroup(db: *const userdb.Db, group: []const u8, out: *Parsed) ParseError!void {
-    const entry = if (group[0] == '+') null else db.groupByName(group);
-    if (entry) |gr| {
-        if (gr.gid == unchanged_id) return error.InvalidGroup;
-        out.gid = gr.gid;
-        out.group_name = group;
-    } else {
-        out.gid = parseNumericId(group) orelse return error.InvalidGroup;
-        out.group_name = null;
-    }
-}
-
-fn withSeparator(db: *const userdb.Db, spec: []const u8, sep: ?usize) ParseError!Parsed {
-    const u: ?[]const u8 = if (sep) |s| (if (s != 0) spec[0..s] else null) else (if (spec.len != 0) spec else null);
-    const g: ?[]const u8 = if (sep) |s| (if (s + 1 < spec.len) spec[s + 1 ..] else null) else null;
-
-    var out: Parsed = .{};
-    if (u) |user| {
-        const entry = if (user[0] == '+') null else db.userByName(user);
-        if (entry) |pw| {
-            // the number that tells chown to leave the owner alone
-            if (pw.uid == unchanged_id) return error.InvalidUser;
-            if (g == null and sep != null and pw.gid == unchanged_id) return error.InvalidGroup;
-            out.uid = pw.uid;
-            out.user_name = user;
-            if (g == null and sep != null) {
-                // "OWNER:" - use the owner's login group.
-                out.gid = pw.gid;
-                out.group_name = if (db.groupById(pw.gid)) |gr| gr.name else null;
-            }
-        } else {
-            // A trailing separator with no group needs a real user.
-            if (sep != null and g == null) return error.InvalidSpec;
-            out.uid = parseNumericId(user) orelse return error.InvalidUser;
-        }
-    }
-    if (g) |group| try resolveGroup(db, group, &out);
-    return out;
-}
-
-/// (uid_t)-1 and (gid_t)-1: `fchownat` takes them as "no change".
-const unchanged_id = std.math.maxInt(u32);
-
-/// strtoul-style decimal id: optional blanks and '+', digits, nothing else;
-/// the value must fit and must not be the "unchanged" sentinel 2^32-1.
-fn parseNumericId(text: []const u8) ?u32 {
-    var s = text;
-    while (s.len > 0 and std.ascii.isWhitespace(s[0])) s = s[1..];
-    if (s.len > 0 and s[0] == '+') s = s[1..];
-    if (s.len == 0) return null;
-    var v: u64 = 0;
-    for (s) |c| {
-        if (c < '0' or c > '9') return null;
-        v = v * 10 + (c - '0');
-        if (v > std.math.maxInt(u32)) return null;
-    }
-    if (v == std.math.maxInt(u32)) return null;
-    return @intCast(v);
-}
-
-const test_passwd =
-    \\root:x:0:0:root:/root:/bin/bash
-    \\alice:x:1000:100:Alice:/home/alice:/bin/sh
-    \\1234:x:77:77::/:/bin/false
-    \\dot.user:x:2000:2000::/:/bin/sh
-    \\nochange:x:4294967295:4294967295::/:/bin/sh
-    \\
-;
-const test_group =
-    \\root:x:0:
-    \\users:x:100:
-    \\staff:x:50:
-    \\4321:x:88:
-    \\
-;
 
 fn tdb() !userdb.Db {
-    return userdb.Db.fromText(std.testing.allocator, test_passwd, test_group);
+    return userdb.Db.fromText(std.testing.allocator,
+        \\alice:x:1000:100::/home/alice:/bin/sh
+        \\1234:x:77:77::/:/bin/sh
+        \\dot.user:x:2000:2000::/:/bin/sh
+        \\nochange:x:4294967295:100::/:/bin/sh
+        \\
+    ,
+        \\users:x:100:
+        \\staff:x:50:
+        \\4321:x:88:
+        \\
+    );
 }
 
 test "owner only, group only, both" {
