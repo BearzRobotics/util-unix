@@ -25,8 +25,10 @@ trap 'rm -rf "$W"' EXIT
 
 daemon env PROGS=/usr/bin sh "$ROOT/test/nscd_cases.sh" > "$W/system" 2>&1
 daemon env PROGS="$BIN" sh "$ROOT/test/nscd_cases.sh" > "$W/ours" 2>&1
-if ! grep -q '^uid=70001(remote)' "$W/system"; then
-    echo "SKIP nscd (the system's programs do not ask the daemon here)"
+# other getent, id and groups print differently
+if ! /usr/bin/getent --version 2>/dev/null | grep -qi 'glibc\|GNU' ||
+    ! grep -q '^uid=70001(remote)' "$W/system"; then
+    echo "SKIP nscd comparison (no glibc programs that ask the daemon here)"
 elif diff "$W/system" "$W/ours" > "$W/diff"; then
     ok "getent, id and groups answer as the system's do"
 else
@@ -39,6 +41,8 @@ check() { # description, expected, command...
     got=$(daemon "$@" 2>&1)
     [ "$got" = "$want" ] && ok "$desc" || bad "$desc: $got"
 }
+check "id of a daemon's user" "uid=70001(remote) gid=70002(netgrp) groups=70002(netgrp),70003(extra)" "$BIN/id" remote
+check "getent of a daemon's group" "netgrp:x:70002:remote,other" "$BIN/getent" group 70002
 check "~user in sh" /net/remote "$BIN/sh" -c 'echo ~remote'
 check "~user nobody knows stays" '~nosuch' "$BIN/sh" -c 'echo ~nosuch'
 # root's files belong to nobody in the sandbox, and cannot be given away
