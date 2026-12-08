@@ -1,0 +1,6 @@
+sh: s.sh:1:1: warning[SH7010]: 'read -t' is an extension of this shell, not POSIX
+  |
+1 | read -t 5 answer
+  | ^^^^
+help: run without it, or keep it and do not expect other shells to run the script
+rc=1

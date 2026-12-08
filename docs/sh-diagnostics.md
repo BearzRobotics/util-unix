@@ -67,6 +67,7 @@ Every message of sh has a stable code `SHxxxx`. This file is generated from `src
 | SH7007 | lint_local | 1 | `local` is not POSIX |
 | SH7008 | lint_echo_option | 1 | `echo -e`/`-E` is not portable |
 | SH7009 | lint_double_equals | 1 | `==` in `[` is not POSIX |
+| SH7010 | lint_extension | 1 | An option that is not POSIX |
 | SH9000 | other | 0 | Any other message |
 
 # SHELLCHECK MAPPING
@@ -96,6 +97,7 @@ The nearest ShellCheck id of each code that has one (a pointer for readers who k
 | SH7007 | lint_local | SC3043 |
 | SH7008 | lint_echo_option | SC3037 |
 | SH7009 | lint_double_equals | SC3014 |
+| SH7010 | lint_extension | SC3045 |
 
 # ENTRIES
 
@@ -909,6 +911,20 @@ Good:
     [ "$a" = b ]
 
 dash says: `[: a: unexpected operator`
+
+## SH7010 lint_extension
+
+`read -n`, `-p`, `-s`, `-t` and `printf -v` are not in POSIX; `sh --posix` and `set -o posix` refuse them, and dash lacks all of them except `read -p`.
+
+Bad:
+
+    read -t 5 answer
+
+Good:
+
+    read -r answer
+
+dash says: `read: Illegal option -t`
 
 ## SH9000 other
 

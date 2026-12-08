@@ -21,12 +21,19 @@ pub fn readCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
         sh.diagCmdK(.usage, null, "read", "arg count", .{});
         return 2;
     }
+    // `read -t 0` only asks whether there is something to read
+    if (options.timeout_ms) |ms| if (ms == 0) return if (sys.pollIn(0, 0)) 0 else 1;
+    var terminal = Terminal.enter(options);
+    defer terminal.leave();
     var line: Line = .{};
-    const got_eof = switch (readLine(sh, a, options, &line) catch |oe| return sh.oom(oe)) {
-        .delimiter => false,
-        .end_of_file => true,
-        .failed => |status| return status,
+    const status: u8 = switch (readLine(sh, a, options, terminal.eof_char, &line) catch |oe| return sh.oom(oe)) {
+        .delimiter => 0,
+        .end_of_file => 1,
+        // as bash and FreeBSD sh: the status of a command ended by SIGALRM
+        .timed_out => 142,
+        .failed => |failed| return failed,
     };
+    terminal.leave();
     // a copy: IFS may be one of the names being read
     const ifs: []const u8 = a.dupe(u8, sh.getVar("IFS") orelse " \t\n") catch |oe| return sh.oom(oe);
     var pos: usize = 0;
@@ -45,12 +52,50 @@ pub fn readCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
             error.OutOfMemory => return sh.oom(error.OutOfMemory),
         };
     }
-    return if (got_eof) 1 else 0;
+    return status;
 }
+
+/// The terminal modes `-s` (no echo) and `-n` (no waiting for a whole line)
+/// need, while the read lasts. Nothing happens when input is not a terminal.
+const Terminal = struct {
+    saved: ?sys.Termios = null,
+    /// The end-of-file character, which the kernel no longer acts on.
+    eof_char: ?u8 = null,
+
+    fn enter(options: Options) Terminal {
+        if (!options.silent and options.max == null) return .{};
+        const now = sys.tcgetattr(0) catch return .{};
+        var modes = now;
+        var self: Terminal = .{ .saved = now };
+        if (options.silent) modes.lflag &= ~@as(u32, 0o000010); // ECHO
+        if (options.max != null) {
+            if (now.lflag & 0o000002 != 0) self.eof_char = sys.termiosChars(now).eof;
+            modes.lflag &= ~@as(u32, 0o000002); // ICANON
+            modes.cc[6] = 1; // VMIN
+            modes.cc[5] = 0; // VTIME
+        }
+        sys.guardTerminal(0, 2, now);
+        sys.tcsetattr(0, &modes) catch {};
+        return self;
+    }
+
+    fn leave(self: *Terminal) void {
+        const saved = self.saved orelse return;
+        sys.tcsetattr(0, &saved) catch {};
+        sys.unguardTerminal();
+        self.saved = null;
+    }
+};
 
 const Options = struct {
     raw: bool = false,
     delim: u8 = '\n',
+    /// `-n`: stop after this many bytes.
+    max: ?usize = null,
+    /// `-t`: give up after this long.
+    timeout_ms: ?u64 = null,
+    /// `-s`: do not echo what is typed.
+    silent: bool = false,
     /// The index in the arguments of the first variable name.
     first_name: usize = 1,
 };
@@ -66,7 +111,13 @@ fn readOptions(sh: *Shell, a: Allocator, args: []const []const u8) union(enum) {
         var j: usize = 1;
         while (j < args[i].len) : (j += 1) switch (args[i][j]) {
             'r' => options.raw = true,
-            'd', 'p' => |c| {
+            's' => {
+                if (sh.flags.posix) return .{ .failed = illegal(sh, a, 's') };
+                options.silent = true;
+            },
+            'd', 'p', 'n', 't' => |c| {
+                // only -d is POSIX
+                if (c != 'd' and sh.flags.posix) return .{ .failed = illegal(sh, a, c) };
                 // the rest of this word, or the next one
                 var value = args[i][j + 1 ..];
                 if (value.len == 0) {
@@ -80,6 +131,16 @@ fn readOptions(sh: *Shell, a: Allocator, args: []const []const u8) union(enum) {
                 if (c == 'd') {
                     // POSIX 2024: the line ends at this byte (a NUL if empty)
                     options.delim = if (value.len > 0) value[0] else 0;
+                } else if (c == 'n') {
+                    options.max = std.fmt.parseInt(usize, value, 10) catch {
+                        sh.diagCmdK(.usage, null, "read", "{s}: invalid number", .{value});
+                        return .{ .failed = 2 };
+                    };
+                } else if (c == 't') {
+                    options.timeout_ms = parseSeconds(value) orelse {
+                        sh.diagCmdK(.usage, null, "read", "{s}: invalid timeout", .{value});
+                        return .{ .failed = 2 };
+                    };
                 } else if (osio.isatty(sh.env.io, 0)) {
                     // `read -p prompt` is not POSIX; dash and FreeBSD sh accept it
                     // and write the prompt to standard error when reading a terminal.
@@ -87,14 +148,40 @@ fn readOptions(sh: *Shell, a: Allocator, args: []const []const u8) union(enum) {
                 }
                 break;
             },
-            else => |c| {
-                sh.diagCmdK(.illegal_option, optText(a, "-{c}", .{c}), "read", "Illegal option -{c}", .{c});
-                return .{ .failed = 2 };
-            },
+            else => |c| return .{ .failed = illegal(sh, a, c) },
         };
     }
     options.first_name = i;
     return .{ .ok = options };
+}
+
+fn illegal(sh: *Shell, a: Allocator, c: u8) u8 {
+    sh.diagCmdK(.illegal_option, optText(a, "-{c}", .{c}), "read", "Illegal option -{c}", .{c});
+    return 2;
+}
+
+/// `5`, `0.5` or `.25` seconds in milliseconds, rounded up so that a small
+/// timeout is not none at all.
+fn parseSeconds(text: []const u8) ?u64 {
+    const dot = std.mem.indexOfScalar(u8, text, '.') orelse text.len;
+    const whole = text[0..dot];
+    const fraction = if (dot < text.len) text[dot + 1 ..] else "";
+    if (whole.len == 0 and fraction.len == 0) return null;
+    var ms: u64 = 0;
+    for (whole) |c| {
+        if (!std.ascii.isDigit(c)) return null;
+        ms = @min(ms * 10 + (c - '0'), 1 << 40);
+    }
+    ms *= 1000;
+    var scale: u64 = 100;
+    var more = false;
+    for (fraction) |c| {
+        if (!std.ascii.isDigit(c)) return null;
+        ms += (c - '0') * scale;
+        if (scale == 0 and c != '0') more = true;
+        scale /= 10;
+    }
+    return ms + @intFromBool(more);
 }
 
 /// The line `read` took in: its bytes, and for each whether a backslash made it
@@ -170,9 +257,22 @@ const Line = struct {
 
 /// Take standard input up to the delimiter into `line`, a byte at a time: what
 /// follows is left for whatever reads next.
-fn readLine(sh: *Shell, a: Allocator, options: Options, line: *Line) Allocator.Error!union(enum) { delimiter, end_of_file, failed: u8 } {
+fn readLine(sh: *Shell, a: Allocator, options: Options, eof_char: ?u8, line: *Line) Allocator.Error!union(enum) { delimiter, end_of_file, timed_out, failed: u8 } {
     var escaped = false;
+    const deadline: ?i96 = if (options.timeout_ms) |ms| std.Io.Clock.now(.awake, sh.env.io).nanoseconds + @as(i96, ms) * std.time.ns_per_ms else null;
     while (true) {
+        if (options.max) |max| if (line.bytes.items.len >= max) return .delimiter;
+        if (deadline) |end| {
+            const left = end - std.Io.Clock.now(.awake, sh.env.io).nanoseconds;
+            if (left <= 0) return .timed_out;
+            const wait: i32 = @intCast(@min(@divFloor(left + std.time.ns_per_ms - 1, std.time.ns_per_ms), std.math.maxInt(i32)));
+            if (!sys.pollIn(0, wait)) {
+                if (sys.errno() != sys.E_INTR) continue;
+                exec.checkTraps(sh);
+                if (sh.flow != .none) return .{ .failed = sh.status };
+                continue;
+            }
+        }
         var ch: [1]u8 = undefined;
         const n = sys.read(0, &ch) catch {
             if (sys.errno() == sys.E_INTR) {
@@ -184,6 +284,7 @@ fn readLine(sh: *Shell, a: Allocator, options: Options, line: *Line) Allocator.E
         };
         if (n == 0) return .end_of_file;
         const c = ch[0];
+        if (eof_char) |eof| if (c == eof) return .end_of_file;
         // as in script text and $(...): what a program gets would stop there
         if (c == 0 and options.delim != 0) continue;
         if (escaped) {

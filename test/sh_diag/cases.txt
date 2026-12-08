@@ -50,3 +50,4 @@ SH7009	[ "$a" == b ]
 SH5014	fg
 SH5016	fc -l
 SH5017	sleep 0 & sleep 0 & kill %sl
+SH7010	read -t 5 answer

@@ -4,9 +4,9 @@ Usage: sh [OPTION]... [-c COMMAND [NAME [ARG]...] | -s [ARG]... | FILE [ARG]...]
   or:  sh --list-diagnostics | --diagnostics-catalog
 
 A POSIX shell: it reads commands from COMMAND, from standard input or from FILE,
-and runs them as POSIX.1-2024 describes (Shell Command Language). It implements
-POSIX and nothing else: no [[ ]], arrays or other extensions. A construct POSIX
-does not define is an error that says so.
+and runs them as POSIX.1-2024 describes (Shell Command Language). There is no
+[[ ]] and there are no arrays. The few extensions are not POSIX: read -n -p -s
+-t, printf -v, local and some ulimit letters; --posix refuses them.
 
 Invocation:
   -c COMMAND     run COMMAND; the first operand after it becomes $0, the rest
@@ -16,6 +16,8 @@ Invocation:
   -i             interactive shell: prompts (PS1, PS2), line editing, history, job
                  control; the default when standard input and error are terminals
   -l             login shell: run /etc/profile and ~/.profile first
+  --posix        refuse the extensions (also: -o posix, or POSIXLY_CORRECT in
+                 the environment)
   -p             keep the effective user and group ids when they differ from the
                  real ones (they are given up otherwise)
   FILE [ARG]...  run the script FILE; ARG become $1, $2, ...

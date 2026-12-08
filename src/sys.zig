@@ -786,7 +786,9 @@ pub fn tcsetattr(fd: i32, t: *const Termios) Error!void {
 var guard: struct { armed: bool = false, tty: i32 = 0, out: i32 = 1, modes: Termios = .{}, held: [nsig]bool = @splat(false) } = .{};
 
 /// The signals that end a process which does nothing about them.
-const fatal_signals = [_]u8{ 1, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 24, 25, 26, 27 };
+// 2, 3 and 15 are caught or ignored while a line is edited; they matter for
+// `read -s` and `read -n` in a script.
+const fatal_signals = [_]u8{ 1, 2, 3, 15, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 24, 25, 26, 27 };
 
 /// Async-signal-safe: system calls only. The handler is installed to be used
 /// once, so the signal raised again ends the process as it would have.

@@ -77,6 +77,10 @@ pub fn readonlyCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
 }
 
 pub fn localCmd(sh: *Shell, _: Allocator, args: []const []const u8) u8 {
+    if (sh.flags.posix) {
+        sh.diagCmdK(.usage, null, "local", "not POSIX (set -o posix is on)", .{});
+        return 2;
+    }
     if (sh.func_depth == 0) {
         sh.diagCmdK(.not_in_function, "", "local", "not in a function", .{});
         return 2;

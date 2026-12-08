@@ -4,7 +4,7 @@ sh - POSIX shell command language interpreter
 
 # SYNOPSIS
 
-    sh [-abCefhimnpuvx] [-o option] [+abCefhimnuvx] [+o option] [--diagnostics=STYLE] [-c command [name [argument...]] | -s [argument...] | file [argument...]]
+    sh [--posix] [-abCefhimnpuvx] [-o option] [+abCefhimnuvx] [+o option] [--diagnostics=STYLE] [-c command [name [argument...]] | -s [argument...] | file [argument...]]
 
     sh --check file
 
@@ -58,7 +58,7 @@ Bold type is literal text. Italic or uppercase names are values you supply. A di
 : Read and parse but do not run (noexec). A syntax error still gives status 2.
 
 -o option, +o option
-: Turn an option on or off by name: allexport, errexit, ignoreeof, monitor, noclobber, noexec, noglob, nolog, notify, nounset, pipefail, verbose, vi, xtrace, emacs. With no name, **-o** prints the settings and **+o** prints commands that restore them.
+: Turn an option on or off by name: allexport, errexit, ignoreeof, monitor, noclobber, noexec, noglob, nolog, notify, nounset, pipefail, posix, verbose, vi, xtrace, emacs. **posix** is described under EXTENSIONS. With no name, **-o** prints the settings and **+o** prints commands that restore them.
 
 -s
 : Read commands from standard input. The operands are the positional parameters. With **-c**, see there.
@@ -172,12 +172,30 @@ Regular builtins:
 | alias unalias | expansion at every command and reserved-word position; a value ending in a blank makes the next word eligible too |
 | cd pwd | `-L` `-P` (`cd -e` is accepted), CDPATH, OLDPWD |
 | command type hash | `command -v -V -p` |
-| echo printf | `echo` is dash's (XSI escapes, only `-n`); `printf` supports `d i u o x X c s b %` and the floating conversions `e E f F g G a A` (exact, round-half-even as C), flags, width, precision |
-| getopts read test [ | `read` takes `-r`, `-d delim` and `-p prompt`; the POSIX argument-count rules for `test`, with `-a` and `-o` as binary operators between any two strings |
+| echo printf | `echo` is dash's (XSI escapes, only `-n`); `printf` supports `d i u o x X c s b %` and the floating conversions `e E f F g G a A` (exact, round-half-even as C), flags, width, precision; `printf -v name` is an extension |
+| getopts read test [ | `read` takes `-r` and `-d delim` (POSIX) and `-p prompt`, `-n count`, `-s` and `-t seconds` (extensions); the POSIX argument-count rules for `test`, with `-a` and `-o` as binary operators between any two strings |
 | kill wait umask ulimit jobs fg bg fc | `umask` takes an octal or a symbolic mode (`umask u=rwx,g=rx,o=`, `-S` prints it); `ulimit` supports dash's -c -d -f -l -m -n -p -r -s -t -v -w and the -e -i -q -u -x -R of bash and busybox, with -S, -H and -a |
-| true false local | `local` is not POSIX; see CHECK MODE |
+| true false local | `local` is an extension |
 
 In a `case`, a list ended by `;&` instead of `;;` goes on into the next one (POSIX.1-2024).
+
+# EXTENSIONS
+
+What follows is **not POSIX**. Scripts that use it will not run in every POSIX shell; dash, for one, refuses all of it except `local`, `read -p` and some `ulimit` letters.
+
+| Extension | Meaning |
+|-----------|---------|
+| `read -n count` | return after *count* bytes, or at the delimiter if that comes first; on a terminal without waiting for Enter |
+| `read -s` | do not echo what is typed |
+| `read -t seconds` | give up after *seconds* (a fraction is allowed) with status 142; what had arrived is assigned. `-t 0` reads nothing: status 0 when input is waiting, else 1 |
+| `read -p prompt` | write *prompt* to standard error first, when reading a terminal |
+| `printf -v name` | assign the result to *name* instead of writing it; it ends at a NUL byte |
+| `local` | a variable of the function |
+| `ulimit -e -i -l -m -p -q -r -u -w -x -R` | limits POSIX does not name |
+
+`read` still needs at least one variable name (there is no `REPLY`).
+
+**Strict mode** refuses all of the above. Turn it on with **sh --posix**, **sh -o posix**, **set -o posix**, or by having **POSIXLY_CORRECT** in the environment when the shell starts; **set +o posix** turns it off. A refused option is reported as an illegal option, with status 2. `sh --check` reports the same uses without running the script.
 
 # ENVIRONMENT
 
@@ -202,7 +220,7 @@ The consequences of errors follow POSIX XCU 2.8.1. In a non-interactive shell a 
 
 # CHECK MODE
 
-`sh --check script` parses the script and reports, without running anything: unquoted expansions that will be split and globbed (SH7001), `cd` whose failure is not checked (SH7002), `rm -r` on a path that starts with a variable (SH7003), and constructs that are not POSIX: `[[` (SH7004), the `function` keyword (SH7005), `source` (SH7006), `local` (SH7007), `echo -e` (SH7008) and `==` in `[` (SH7009). The default output style is gcc; use `--diagnostics=json` for editors. The checks and their messages are this project's own; docs/sh-diagnostics.md maps each to the nearest ShellCheck id.
+`sh --check script` parses the script and reports, without running anything: unquoted expansions that will be split and globbed (SH7001), `cd` whose failure is not checked (SH7002), `rm -r` on a path that starts with a variable (SH7003), and constructs that are not POSIX: `[[` (SH7004), the `function` keyword (SH7005), `source` (SH7006), `local` (SH7007), `echo -e` (SH7008), `==` in `[` (SH7009) and the extension options of `read` and `printf` (SH7010). The default output style is gcc; use `--diagnostics=json` for editors. The checks and their messages are this project's own; docs/sh-diagnostics.md maps each to the nearest ShellCheck id.
 
 # DIAGNOSTICS
 
@@ -281,6 +299,7 @@ Catalog (what each code means, an example that triggers it, and the dash message
 | SH7007 | lint_local | 1 | `f() { local x=1; }` | `(accepted)` |
 | SH7008 | lint_echo_option | 1 | `echo -e "a\tb"` | `(prints -e)` |
 | SH7009 | lint_double_equals | 1 | `[ "$a" == b ]` | `[: a: unexpected operator` |
+| SH7010 | lint_extension | 1 | `read -t 5 answer` | `read: Illegal option -t` |
 | SH9000 | other | - | - | - |
 
 # DIFFERENCES FROM DASH

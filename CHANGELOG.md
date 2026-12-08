@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `sh` has extensions, none of them POSIX: `read -n`, `-s` and `-t`, and
+  `printf -v`. `sh --posix`, `set -o posix` or `POSIXLY_CORRECT` refuses them,
+  and with them `read -p`, `local` and the non-POSIX `ulimit` letters.
+  `sh --check` reports them (SH7010).
+
 ## 0.6.0
 
 - `id -Z` and `runcon -c` work on SELinux systems (not yet run against a

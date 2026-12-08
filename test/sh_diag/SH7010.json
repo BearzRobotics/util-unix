@@ -1,0 +1,2 @@
+{"code":"SH7010","kind":"lint_extension","severity":"warning","file":"s.sh","line":1,"column":1,"end":5,"message":"'read -t' is an extension of this shell, not POSIX","help":"run without it, or keep it and do not expect other shells to run the script","token":"","expected":"","posix":"An option that is not POSIX","shellcheck":"SC3045"}
+rc=1

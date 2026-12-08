@@ -107,6 +107,7 @@ pub const Kind = enum {
     lint_function_keyword,
     lint_source,
     lint_local,
+    lint_extension,
     lint_echo_option,
     lint_double_equals,
     // anything the classifier cannot place
@@ -190,6 +191,7 @@ pub const catalog = [_]Entry{
     .{ .code = 7007, .kind = .lint_local, .exit = 1, .summary = "`local` is not POSIX", .rich = "`local` is not defined by POSIX; common shells accept it but behave differently", .help = "use a subshell `f() ( ... )` or unique variable names", .explain = "POSIX has no function-local variables; dash, bash and busybox implement `local` with different details.", .bad = "f() { local x=1; }", .good = "f() ( x=1; : )", .dash = "(accepted)", .shellcheck = "SC3043" },
     .{ .code = 7008, .kind = .lint_echo_option, .exit = 1, .summary = "`echo -e`/`-E` is not portable", .rich = "`echo {s}` prints the option itself in some shells and escapes in others", .help = "use `printf`", .explain = "POSIX XCU echo: `-e` is not an option; implementations that follow XSI print `-e a` literally.", .bad = "echo -e \"a\\tb\"", .good = "printf 'a\\tb\\n'", .dash = "(prints -e)", .shellcheck = "SC3037" },
     .{ .code = 7009, .kind = .lint_double_equals, .exit = 1, .summary = "`==` in `[` is not POSIX", .rich = "'{s}' is a bash extension in `[`; POSIX has `=`", .help = "use `=`", .explain = "POSIX test defines `=` and `!=` for string comparison.", .bad = "[ \"$a\" == b ]", .good = "[ \"$a\" = b ]", .dash = "[: a: unexpected operator", .shellcheck = "SC3014" },
+    .{ .code = 7010, .kind = .lint_extension, .exit = 1, .summary = "An option that is not POSIX", .rich = "'{s}' is an extension of this shell, not POSIX", .help = "run without it, or keep it and do not expect other shells to run the script", .explain = "`read -n`, `-p`, `-s`, `-t` and `printf -v` are not in POSIX; `sh --posix` and `set -o posix` refuse them, and dash lacks all of them except `read -p`.", .bad = "read -t 5 answer", .good = "read -r answer", .dash = "read: Illegal option -t", .shellcheck = "SC3045" },
     .{ .code = 9000, .kind = .other, .exit = 0, .summary = "Any other message", .rich = "{s}", .help = "", .explain = "A message the shell does not classify; the text is dash's.", .bad = "", .good = "", .dash = "" },
 };
 

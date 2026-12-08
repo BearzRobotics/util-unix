@@ -52,6 +52,8 @@ pub const Flags = struct {
     vi: bool = false,
     emacs: bool = false,
     pipefail: bool = false,
+    /// `set -o posix`: refuse what POSIX does not define.
+    posix: bool = false,
 
     /// The flag a one-letter option sets, or null.
     pub fn byLetter(self: *Flags, letter: u8) ?*bool {
@@ -99,6 +101,7 @@ pub const long_options = [_]Option{
     .{ .name = "nolog", .flag = .nolog },
     .{ .name = "pipefail", .flag = .pipefail },
     .{ .name = "debug", .flag = null },
+    .{ .name = "posix", .flag = .posix },
 };
 
 /// `interrupt`: ^C in an interactive shell with no INT trap. Everything being
@@ -338,6 +341,8 @@ pub const Shell = struct {
                 self.vars.getPtr(e.key_ptr.*).?.exported = true;
             }
         }
+        // the usual way to ask a program for nothing but POSIX
+        if (self.getVar("POSIXLY_CORRECT") != null) self.flags.posix = true;
         // whatever the environment says (POSIX)
         try self.setVarRaw("IFS", " \t\n");
         self.vars.getPtr("IFS").?.exported = false;

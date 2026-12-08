@@ -25,3 +25,7 @@ oils	case_.test.sh	Case statement with ;&	;& is in POSIX.1-2024; dash lacks it (
 oils	builtin-trap-bash.test.sh	trap -p in child is BUGGY in bash	trap -p is in POSIX.1-2024; dash lacks it (CONF-12)
 oils	builtin-bracket.test.sh	operator/operand ambiguity with ]	POSIX three-argument rule: -a is the binary operator, as in bash; dash errors (CONF-07)
 oils	builtin-bracket.test.sh	operator/operand ambiguity with -a	POSIX three-argument rule: -a is the binary operator, as in bash; dash errors (CONF-07)
+oils	builtin-printf.test.sh	printf -v %s	printf -v is an extension we have (as bash); dash lacks it
+oils	builtin-read.test.sh	IFS= read -n (OSH regression: value saved in tempenv)	read -n is an extension we have (as bash, busybox); dash lacks it
+oils	builtin-read.test.sh	read with smooshed args	read -n is an extension we have; dash lacks it
+oils	builtin-read.test.sh	read -n (with $REPLY)	read -n is an extension we have, but read still needs a name: no REPLY

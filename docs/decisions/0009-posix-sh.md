@@ -49,7 +49,16 @@ interactive included.
    captured output, completion callbacks), and login-shell use (`-l`, `/etc/profile`,
    full `ulimit`, `times`).
 
-## Strict POSIX, one mode (decision, 2026-11-19)
+## Extensions and a strict mode (maintainer, 2026-12-07)
+
+This replaces "one mode" below. `read -n -s -t` and `printf -v` were added,
+documented as extensions in the manual (EXTENSIONS). Because the shell is meant
+to be POSIX, `set -o posix` (also `--posix`, `-o posix`, `POSIXLY_CORRECT`)
+refuses them and the older ones (`read -p`, `local`, extra `ulimit` letters).
+Extensions are on by default. Nothing else in the section below changes: no
+`[[`, arrays or other bash syntax, and the gold standard rule stands.
+
+## Strict POSIX, one mode (decision, 2026-11-19; "one mode" replaced above)
 
 `sh` implements POSIX and nothing else. There are no modes: it is POSIX or it is not,
 and there is no `--posix` switch, no extension flag, no `[[ ... ]]`, `=~`, arrays or

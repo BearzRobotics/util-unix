@@ -1,0 +1,2 @@
+s.sh:1:1: warning: 'read -t' is an extension of this shell, not POSIX [SH7010]
+rc=1

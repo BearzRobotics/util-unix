@@ -211,6 +211,8 @@ fn longArgument(ctx: cli.Context, invocation: *Invocation, i: *usize) ?u8 {
             argError(ctx, .posix, .invocation_option, a, "Illegal option --diagnostics value");
             return 2;
         }
+    } else if (std.mem.eql(u8, a, "--posix")) {
+        invocation.long_names.append(ctx.gpa, .{ .name = "posix", .on = true }) catch return outOfMemory(ctx);
     } else if (std.mem.eql(u8, a, "--check")) {
         invocation.check = true;
     } else if (std.mem.eql(u8, a, "--help")) {

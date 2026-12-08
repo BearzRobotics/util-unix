@@ -78,6 +78,31 @@ fn startsWithParamAndSlash(w: ast.Word) bool {
     return false;
 }
 
+/// The first option of `read` that POSIX does not have.
+fn readExtension(words: anytype) ?[]const u8 {
+    var skip = false;
+    for (words) |w| {
+        if (skip) {
+            skip = false;
+            continue;
+        }
+        const t = wordText(w) orelse return null;
+        if (t.len < 2 or t[0] != '-' or std.mem.eql(u8, t, "--")) return null;
+        for (t[1..], 1..) |letter, at| switch (letter) {
+            'n' => return "read -n",
+            'p' => return "read -p",
+            's' => return "read -s",
+            't' => return "read -t",
+            'd' => {
+                skip = at + 1 == t.len;
+                break;
+            },
+            else => {},
+        };
+    }
+    return null;
+}
+
 fn checkSimple(c: *Ctx, n: *const ast.Node, s: ast.Simple) Allocator.Error!void {
     if (s.words.len == 0) return;
     const name = wordText(s.words[0]) orelse return;
@@ -86,6 +111,10 @@ fn checkSimple(c: *Ctx, n: *const ast.Node, s: ast.Simple) Allocator.Error!void 
     if (eq(u8, name, "function")) try c.add(.lint_function_keyword, n, name);
     if (eq(u8, name, "source")) try c.add(.lint_source, n, name);
     if (eq(u8, name, "local")) try c.add(.lint_local, n, name);
+    if (eq(u8, name, "printf") and s.words.len > 1) {
+        if (wordText(s.words[1])) |f| if (std.mem.startsWith(u8, f, "-v")) try c.add(.lint_extension, n, "printf -v");
+    }
+    if (eq(u8, name, "read")) if (readExtension(s.words[1..])) |option| try c.add(.lint_extension, n, option);
     if (eq(u8, name, "cd") and !c.checked) try c.add(.lint_cd_unchecked, n, name);
     if (eq(u8, name, "echo") and s.words.len > 1) {
         if (wordText(s.words[1])) |f| if (eq(u8, f, "-e") or eq(u8, f, "-E")) try c.add(.lint_echo_option, n, f);

@@ -2,6 +2,7 @@
 //! echo and printf. Part of builtins.zig.
 
 const std = @import("std");
+const lexer = @import("../lexer.zig");
 const num = @import("../../num.zig");
 const arith = @import("../arith.zig");
 const fmtfloat = @import("../fmtfloat.zig");
@@ -173,16 +174,34 @@ fn printfFloat(sh: *Shell, s: []const u8, st: *u8) f64 {
 
 pub fn printfCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
     var i: usize = 1;
-    if (i < args.len and std.mem.eql(u8, args[i], "--")) i += 1 else if (i < args.len and args[i].len > 1 and args[i][0] == '-') {
-        // no options (POSIX utility syntax guidelines aside): `printf -v x` is an error as in dash and FreeBSD sh
-        sh.diagCmdK(.illegal_option, args[i], "printf", "Illegal option {s}", .{args[i][0..2]});
-        return 2;
+    // `-v name` (as in bash) puts the result in a variable; not POSIX
+    var target: ?[]const u8 = null;
+    while (i < args.len and args[i].len > 1 and args[i][0] == '-') {
+        if (std.mem.eql(u8, args[i], "--")) {
+            i += 1;
+            break;
+        }
+        if (args[i][1] != 'v' or sh.flags.posix) {
+            sh.diagCmdK(.illegal_option, args[i], "printf", "Illegal option {s}", .{args[i][0..2]});
+            return 2;
+        }
+        var name = args[i][2..];
+        if (name.len == 0 and i + 1 < args.len) {
+            i += 1;
+            name = args[i];
+        }
+        if (!lexer.isName(name)) {
+            sh.diagCmdK(.bad_variable_name, name, "printf", "{s}: bad variable name", .{name});
+            return 2;
+        }
+        target = name;
+        i += 1;
     }
     if (i >= args.len) {
         sh.diagCmdK(.usage, null, "printf", "usage: printf format [arg ...]", .{});
         return 2;
     }
-    var run: Run = .{ .sh = sh, .a = a, .args = args[i + 1 ..] };
+    var run: Run = .{ .sh = sh, .a = a, .args = args[i + 1 ..], .target = target };
     return run.all(args[i]) catch |oe| sh.oom(oe);
 }
 
@@ -195,6 +214,8 @@ const Run = struct {
     /// How many of `args` the directives have taken.
     used: usize = 0,
     out: std.ArrayList(u8) = .empty,
+    /// The variable of `-v`; null writes to standard output.
+    target: ?[]const u8 = null,
     status: u8 = 0,
     /// A `%b` argument held `\c`: nothing more is written.
     stop: bool = false,
@@ -214,11 +235,27 @@ const Run = struct {
             if (self.stop) break;
             if (self.used >= self.args.len or self.used == used_before or !self.took_one) break;
         }
-        if (!self.sh.out(self.out.items)) {
+        if (try self.deliver()) |failed| return failed;
+        return self.status;
+    }
+
+    /// Write the result, or assign it. A status when that fails.
+    fn deliver(self: *Run) Allocator.Error!?u8 {
+        const name = self.target orelse {
+            if (self.sh.out(self.out.items)) return null;
             self.sh.diagCmdK(.io_error, "I/O error", "printf", "I/O error", .{});
             return 1;
-        }
-        return self.status;
+        };
+        // a variable cannot hold a NUL: it ends there, as in bash
+        const end = std.mem.indexOfScalar(u8, self.out.items, 0) orelse self.out.items.len;
+        self.sh.setVar(name, self.out.items[0..end]) catch |e| switch (e) {
+            error.ReadOnly => {
+                self.sh.diagCmdK(.readonly_assignment, name, "printf", "{s}: is read only", .{name});
+                return 2;
+            },
+            error.OutOfMemory => return error.OutOfMemory,
+        };
+        return null;
     }
 
     /// Once through the format. A status when the format cannot go on.
@@ -274,7 +311,7 @@ const Run = struct {
     /// Write what came before the directive, say what is wrong with it and end.
     fn badDirective(self: *Run, status: u8, comptime message: []const u8, values: anytype) u8 {
         self.sh.diagCmdK(.usage, null, "printf", message, values);
-        _ = self.sh.out(self.out.items);
+        _ = self.deliver() catch {};
         return status;
     }
 

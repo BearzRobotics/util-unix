@@ -17,6 +17,7 @@ Status: milestone 1 (non-interactive core) implemented and its recorded gaps clo
 | `local`, `echo` XSI escapes, `[` string `<` `>` | common extension (dash, bash, busybox, yash accept `local`) |
 | `--diagnostics`, `--explain`, `--check`, SHxxxx codes | this project (decision 0008) |
 | `.` passing arguments as positional parameters | POSIX.1-2024 allows it; dash does not |
+| `read -n -s -t`, `printf -v` | extensions (not POSIX), refused by `set -o posix` |
 
 ## Supported
 
@@ -30,6 +31,8 @@ Lexer and parser for the complete POSIX grammar (incremental, one complete comma
 | `set -e` exit note (SH4005), unterminated here-document warning (SH1003) | diagnostic, rich and json styles only |
 | `set -o pipefail` | POSIX 2024 option, absent from dash |
 | `local` | accepted for scripts written for dash/bash; `--check` flags it (SH7007) |
+| `read -n`, `-s`, `-t`; `printf -v` | not POSIX. Behaviour follows bash 5.3, checked by running it; FreeBSD sh has only `read -t` (status 1, not 142, when part of a line had arrived); busybox ash has `-n -s -t` (status 1 on a timeout). `read -n` counts bytes (bash counts characters) |
+| `set -o posix`, `--posix`, `POSIXLY_CORRECT` | refuses `read -n -p -s -t`, `printf -v`, `local` and the non-POSIX `ulimit` letters |
 
 ## Interactive use (milestone 2)
 
@@ -49,7 +52,7 @@ Lexer and parser for the complete POSIX grammar (incremental, one complete comma
 ## Known deviations and gaps
 
 1. **Interactive use** (milestone 2) is implemented; its own limits are listed under "Interactive use (milestone 2)" above.
-2. **Not implemented:** `$RANDOM` and the other non-POSIX variables, `read -t -n`, `printf %q`, `printf -v`, `%(...)T`.
+2. **Not implemented:** `$RANDOM` and the other non-POSIX variables, `printf %q`, `%(...)T`, `REPLY`.
 3. **Locale:** only the C locale; strings are bytes.
 4. **Signals:** a trapped signal runs after the command during which it arrived (and between commands). A signal that arrives while a builtin blocks in `read` interrupts it and runs the trap; while a `wait` is blocked it is run after `wait` returns.
 5. **Memory:** the syntax trees of programs that define functions are kept for the life of the shell; a long-running host that evals many function definitions grows.

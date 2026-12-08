@@ -1006,7 +1006,7 @@ c "echo escapes" 'echo "a\tb\\c"' e
 cx "echo dash e is literal" 'echo -e a' e
 c "echo dollar paren" 'echo "$(echo a)b"' B
 c "printf string" 'printf "%s\n" hello' B
-cx "printf has no options" 'printf -v x %s 1 2>/dev/null; echo $?; printf -- "%s\n" y' B
+cx "printf ends options at --" 'printf -- "%s\n" y' B
 cx "printf -5 is an illegal option" 'printf -5 x 2>/dev/null; echo $?' B
 c "printf multiple args reuse format" 'printf "%s\n" a b c' B
 c "printf int" 'printf "%d\n" 42 -7 0' B
@@ -1596,5 +1596,48 @@ c "exempt: here-string" 'cat <<< hi' e "Not POSIX."
 c "exempt: ampersand redirect" 'echo hi &> f; cat f' e "Not POSIX."
 c "exempt: dollar RANDOM" 'echo ${RANDOM:+set}' e "Not POSIX."
 unset SHCMP_EXEMPT
+
+# ---- extensions (not in POSIX): read -n -s -t, printf -v ----
+# dash has none of them, so the expected text is what bash prints
+must "read -n takes that many bytes and leaves the rest" 'printf abcdef | { read -n 3 x; echo "$? $x"; read y; echo "$? $y"; }' "0 abc
+1 def
+rc=0"
+must "read -n stops at the delimiter, and splits" 'printf "a\nb" | { read -n 5 x; echo "$? [$x]"; }; printf "a b c d" | { read -n5 x y; echo "[$x][$y]"; }' "0 [a]
+[a][b c]
+rc=0"
+must "read -n at end of input, and of nothing" 'printf ab | { read -n 5 x; echo "$? [$x]"; }; echo z | { read -n 0 x; echo "$? [$x]"; read y; echo "$y"; }' "1 [ab]
+0 []
+z
+rc=0"
+must "read -t gives up with 142 and keeps what came" '{ printf ab; sleep 2; } | { read -t .3 x; echo "$? [$x]"; }' "142 [ab]
+rc=0"
+must "read -t with input in time" 'echo hi | { read -t 5 x; echo "$? [$x]"; }' "0 [hi]
+rc=0"
+must "read -t 0 only looks" 'echo hi > f; read -t 0 x < f; echo "$? [${x-unset}]"' "0 [unset]
+rc=0"
+must "read -t refuses what is not a number" 'read -t soon x 2>/dev/null; echo $?; read -n -1 x 2>/dev/null; echo $?' "2
+2
+rc=0"
+must "read -s is plain read without a terminal" 'echo pw | { read -s x; echo "[$x]"; }' "[pw]
+rc=0"
+must "printf -v assigns instead of writing" 'printf -v x "%s-%s;" a b c d; echo "$? $x"; printf -vy %05d 42; echo "$y"' "0 a-b;c-d;
+00042
+rc=0"
+must "printf -v of a bad or read-only name" 'printf -v 1x hi 2>/dev/null; echo $?; readonly r=1; printf -v r 2 2>/dev/null; echo "$? $r"' "2
+2 1
+rc=0"
+must "set -o posix refuses the extensions" 'set -o posix; for c in "printf -v x 1" "read -t 1 x" "read -n 1 x" "read -s x" "read -p p x" "ulimit -u"; do (eval "$c" </dev/null 2>/dev/null); echo $?; done; f() { local a 2>/dev/null; echo $?; }; f' "2
+2
+2
+2
+2
+2
+2
+rc=0"
+must "set +o posix brings them back" 'set -o posix; set +o posix; printf -v x ok; echo "$x"' "ok
+rc=0"
+must "POSIXLY_CORRECT and --posix turn strict mode on" 'POSIXLY_CORRECT=1 sh -c "printf -v x 1" 2>/dev/null; echo $?; sh --posix -c "printf -v x 1" 2>/dev/null; echo $?' "2
+2
+rc=0"
 
 [ -n "${SHCMP_DUMP:-}" ] || print_summary

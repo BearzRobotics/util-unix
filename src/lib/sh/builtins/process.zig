@@ -184,8 +184,10 @@ pub fn ulimitCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
             },
             'a' => all = true,
             else => {
+                // POSIX has -c -d -f -n -s -t and -v only
+                const known = !sh.flags.posix or std.mem.indexOfScalar(u8, "cdfnstv", c) != null;
                 const limit = for (limits) |l| {
-                    if (l.opt == c or l.also == c) break l;
+                    if (known and (l.opt == c or l.also == c)) break l;
                 } else {
                     sh.diagCmdK(.illegal_option, optText(a, "-{c}", .{c}), "ulimit", "Illegal option -{c}", .{c});
                     return 2;
