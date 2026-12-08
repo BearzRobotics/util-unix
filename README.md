@@ -103,6 +103,9 @@ util-unix is free software: you can redistribute it and/or modify it under the
 terms of the GNU General Public License as published by the Free Software
 Foundation, either version 2 of the License, or (at your option) any later
 version (SPDX: `GPL-2.0-or-later`). It is distributed in the hope that it will
-be useful, but WITHOUT ANY WARRANTY. The full text is in `LICENSE`. This is an
-independent implementation: it does not contain code from GNU coreutils, which
-was used only as a behavioural reference.
+be useful, but WITHOUT ANY WARRANTY. The full text is in `LICENSE`.
+
+Compatibility is checked against the GNU programs. GNU source was read to settle
+particular behaviour of a few commands (their files say so), and many help texts
+reproduce GNU's. GNU's sources are under GPL-3.0-or-later, and the licensing of
+those parts is being reviewed.
