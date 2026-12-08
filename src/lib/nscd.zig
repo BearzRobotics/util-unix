@@ -62,6 +62,7 @@ const timeout_seconds = 5;
 /// The user the daemon knows by `key` (a name, or an id in decimal for
 /// `.user_by_id`). The strings are allocated in `arena`.
 pub fn user(arena: Allocator, socket: []const u8, request: Request, key: []const u8) Allocator.Error!?User {
+    if (builtin.os.tag != .linux) return null;
     var conn = Connection.open(socket, request, key) orelse return null;
     defer conn.close();
     const head = conn.ints(9) orelse return null;
@@ -79,6 +80,7 @@ pub fn user(arena: Allocator, socket: []const u8, request: Request, key: []const
 
 /// As `user`, for `.group_by_name` and `.group_by_id`.
 pub fn group(arena: Allocator, socket: []const u8, request: Request, key: []const u8) Allocator.Error!?Group {
+    if (builtin.os.tag != .linux) return null;
     var conn = Connection.open(socket, request, key) orelse return null;
     defer conn.close();
     const head = conn.ints(6) orelse return null;
@@ -104,6 +106,7 @@ pub fn group(arena: Allocator, socket: []const u8, request: Request, key: []cons
 /// The ids of the groups that list `name` as a member, or null when the
 /// daemon gives none.
 pub fn groupsOf(arena: Allocator, socket: []const u8, name: []const u8) Allocator.Error!?[]const u32 {
+    if (builtin.os.tag != .linux) return null;
     var conn = Connection.open(socket, .groups_of_user, name) orelse return null;
     defer conn.close();
     const head = conn.ints(3) orelse return null;

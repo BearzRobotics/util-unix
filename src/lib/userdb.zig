@@ -265,13 +265,16 @@ const Remote = struct {
         key: []const u8,
         comptime ask: anytype,
     ) ?Entry {
-        const arena = remote.arena.allocator();
-        // the request number keeps a name apart from an id spelled the same
-        const id = std.fmt.allocPrint(arena, "{d}:{s}", .{ @backingInt(request), key }) catch return null;
+        // The request number keeps a name apart from an id spelled the same.
+        // A key too long for the buffer is too long for the daemon.
+        var buf: [1100]u8 = undefined;
+        const id = std.fmt.bufPrint(&buf, "{d}:{s}", .{ @backingInt(request), key }) catch return null;
         if (map.get(id)) |answer| return answer;
+        const arena = remote.arena.allocator();
         const found = ask(arena, remote.socket, request, key) catch return null;
         const answer: ?Entry = if (found) |f| convert(Entry, f) else null;
-        map.put(arena, id, answer) catch {};
+        const kept = arena.dupe(u8, id) catch return answer;
+        map.put(arena, kept, answer) catch {};
         return answer;
     }
 
