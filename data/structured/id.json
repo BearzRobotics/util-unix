@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "command": "id",
+  "identify": [
+    "--json"
+  ],
+  "json_args": [
+    "--json"
+  ],
+  "columns": [
+    "user",
+    "uid",
+    "group",
+    "gid"
+  ]
+}

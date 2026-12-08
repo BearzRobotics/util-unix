@@ -53,6 +53,9 @@ A word beginning with "-" made only of mode letters (for example `-w` or `-rwx`)
 
 Standard output: only with **-c** or **-v**, one line per file: `mode of NAME changed from 0640 (rw-r-----) to 0600 (rw-------)` or `mode of NAME retained as 0600 (rw-------)`; with **-v**, `NAME could not be accessed` for a path that could not be examined. Names are shell-quoted like GNU. Standard error: diagnostics.
 
+--json-in
+: Take the files from JSON records on standard input, one array or one object per line, as `ls --json` and `find -json` of util-core write them: each file is `path_bytes` if the record has it, else `path`; records with `"total":true` are skipped. Every record is checked first, and a bad one means nothing is changed; a `path` containing U+FFFD with no `path_bytes` is refused. No records, nothing to do. It cannot be combined with file operands. Nothing is read as JSON without this option. Not in GNU chmod.
+
 # EXIT STATUS
 
 | Status | Meaning |

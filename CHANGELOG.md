@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `--json-in` (not in GNU) on `chmod`, `chown` and `chgrp` takes the files from
+  JSON records on standard input, by util-core's rules.
+- Description files in `share/structured/` for `chmod`, `chown`, `chgrp`,
+  `uname`, `id` and `who`.
 - `sh` has extensions, none of them POSIX: `read -n`, `-s` and `-t`, and
   `printf -v`. `sh --posix`, `set -o posix` or `POSIXLY_CORRECT` refuses them,
   and with them `read -p`, `local` and the non-POSIX `ulimit` letters.

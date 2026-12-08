@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "command": "who",
+  "identify": [
+    "--json"
+  ],
+  "json_args": [
+    "--json"
+  ],
+  "columns": [
+    "user",
+    "line",
+    "time",
+    "host",
+    "pid"
+  ],
+  "types": {
+    "time": "epoch_seconds"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "command": "uname",
+  "identify": [
+    "--json"
+  ],
+  "json_args": [
+    "--json"
+  ],
+  "columns": [
+    "kernel_name",
+    "nodename",
+    "kernel_release",
+    "machine"
+  ]
+}

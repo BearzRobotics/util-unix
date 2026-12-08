@@ -6,6 +6,7 @@ const commands = @import("commands.zig");
 
 test {
     _ = @import("cli.zig");
+    _ = @import("jsonin.zig");
     _ = @import("util_unix").sys;
     inline for (commands.all) |name| {
         _ = commands.get(name);

@@ -77,3 +77,9 @@ These apply to all later commands so that scripts can rely on them.
 - Both of `who`'s outputs take their records from one function, `selected`.
 - No differential test is possible; `test/test_json.sh` checks that the JSON
   parses and agrees with the plain output.
+
+## Reading JSON: `--json-in` (2026-12-07)
+
+`chmod`, `chown` and `chgrp` take their files from records with `--json-in`,
+by the rules in util-core's decision 0003 (`src/jsonin.zig` in both). The
+description files in `data/structured/` have util-core's format.

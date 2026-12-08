@@ -29,7 +29,7 @@ printf '127.0.0.1 localhost\n127.0.1.1 %s\n' "$(hostname)" > /etc/hosts
 # The tests compare what an ordinary user may change, and need a second group.
 useradd --create-home --groups users,staff tester
 mkdir /work
-cp -r /src/docs /src/src /src/test /src/tools /src/zig-out /work/
+cp -r /src/build.zig /src/data /src/docs /src/src /src/test /src/tools /src/zig-out /work/
 chown -R tester:tester /work
 
 cd /work

@@ -13,10 +13,11 @@ const Io = std.Io;
 const uu = @import("util_unix");
 const own = uu.ownership;
 const cli = @import("cli.zig");
+const jsonin = @import("jsonin.zig");
 
 pub const Mode = enum { chown, chgrp };
 
-const Opt = enum { recursive, changes, dereference, from, no_dereference, no_preserve_root, preserve_root, quiet, silent, reference, verbose, help, version };
+const Opt = enum { recursive, changes, dereference, from, no_dereference, no_preserve_root, preserve_root, quiet, silent, reference, verbose, json_in, help, version };
 const long_options = [_]cli.Long(Opt){
     .{ .name = "recursive", .tag = .recursive },
     .{ .name = "changes", .tag = .changes },
@@ -29,6 +30,7 @@ const long_options = [_]cli.Long(Opt){
     .{ .name = "silent", .tag = .silent },
     .{ .name = "reference", .tag = .reference, .value = true },
     .{ .name = "verbose", .tag = .verbose },
+    .{ .name = "json-in", .tag = .json_in },
     .{ .name = "help", .tag = .help },
     .{ .name = "version", .tag = .version },
 };
@@ -42,6 +44,7 @@ const Parsed = struct {
     preserve_root: bool = false,
     reference: ?[]const u8 = null,
     from: ?[]const u8 = null,
+    json_in: bool = false,
 };
 
 /// Exit status for parse-time termination.
@@ -120,6 +123,7 @@ fn apply(ctx: cli.Context, comptime mode: Mode, p: *Parsed, opt: Opt, value: ?[]
         .preserve_root => p.preserve_root = true,
         .reference => p.reference = value.?,
         .from => p.from = value.?,
+        .json_in => p.json_in = true,
         .help => return .{ .status = if (cli.writeStdout(ctx, helpText(mode))) 0 else 1 },
         .version => return .{ .status = if (cli.printVersion(ctx)) 0 else 1 },
     }
@@ -141,7 +145,9 @@ fn execute(ctx: cli.Context, comptime mode: Mode, p: *Parsed, operands: []const 
     } else traversal = .physical;
     const affect_referent = dereference != false;
 
-    const need: usize = if (p.reference != null) 1 else 2;
+    // with --json-in the files are not among the operands
+    const files_needed: usize = if (p.json_in) 0 else 1;
+    const need: usize = files_needed + @intFromBool(p.reference == null);
     if (operands.len < need) {
         if (operands.len == 0) {
             cli.warn(ctx, "missing operand\nTry '{s} --help' for more information.", .{ctx.name});
@@ -218,6 +224,10 @@ fn execute(ctx: cli.Context, comptime mode: Mode, p: *Parsed, operands: []const 
             return 1;
         };
     }
+
+    var held: jsonin.Held = .{};
+    defer held.deinit();
+    if (p.json_in) rest = held.read(ctx, rest, true) orelse return 1;
 
     var rep: Reporter = .{ .ctx = ctx };
     opts.reporter = .{ .context = &rep, .on_event = Reporter.onEvent };
@@ -381,6 +391,7 @@ fn helpText(comptime mode: Mode) []const u8 {
         "  -L                     traverse every symbolic link to a directory\n" ++
         "                         encountered\n" ++
         "  -P                     do not traverse any symbolic links\n\n" ++
+        "      --json-in     take the files from JSON on standard input (not in GNU)\n" ++
         "      --help        display this help and exit\n" ++
         "      --version     output version information and exit\n" ++ tail;
 }

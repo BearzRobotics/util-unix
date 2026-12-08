@@ -11,8 +11,9 @@ const Io = std.Io;
 const uu = @import("util_unix");
 const cm = uu.chmod;
 const cli = @import("../cli.zig");
+const jsonin = @import("../jsonin.zig");
 
-const Option = enum { changes, quiet, verbose, dereference, no_dereference, no_preserve_root, preserve_root, reference, recursive, help, version };
+const Option = enum { changes, quiet, verbose, dereference, no_dereference, no_preserve_root, preserve_root, reference, recursive, json_in, help, version };
 const long_options = [_]cli.Long(Option){
     .{ .name = "changes", .tag = .changes },
     .{ .name = "silent", .tag = .quiet },
@@ -24,6 +25,7 @@ const long_options = [_]cli.Long(Option){
     .{ .name = "preserve-root", .tag = .preserve_root },
     .{ .name = "reference", .tag = .reference, .value = true },
     .{ .name = "recursive", .tag = .recursive },
+    .{ .name = "json-in", .tag = .json_in },
     .{ .name = "help", .tag = .help },
     .{ .name = "version", .tag = .version },
 };
@@ -41,6 +43,7 @@ const Parsed = struct {
 pub fn main(ctx: cli.Context) u8 {
     var p: Parsed = .{};
     var ref_file: ?[]const u8 = null;
+    var json_in = false;
     var operands: std.ArrayList([]const u8) = .empty;
     defer operands.deinit(ctx.gpa);
     // modes given where options go ("-w", "-x,u+r"), joined by ','
@@ -78,6 +81,7 @@ pub fn main(ctx: cli.Context) u8 {
                 .preserve_root => p.preserve_root = true,
                 .reference => ref_file = option.value,
                 .recursive => p.recurse = true,
+                .json_in => json_in = true,
                 .help => return if (cli.writeStdout(ctx, help_text)) 0 else 1,
                 .version => return if (cli.printVersion(ctx)) 0 else 1,
             }
@@ -117,13 +121,14 @@ pub fn main(ctx: cli.Context) u8 {
 
     var change: cm.Change = undefined;
     if (ref_file == null) {
-        if (operands.items.len == 0) {
+        // "-x --json-in" needs no operand at all
+        if (operands.items.len == 0 and !(json_in and option_mode.items.len > 0)) {
             cli.warn(ctx, "missing operand\nTry '{s} --help' for more information.", .{ctx.name});
             return 1;
         }
         // with an option mode, every operand is a file
         const text = if (option_mode.items.len > 0) option_mode.items else operands.orderedRemove(0);
-        if (operands.items.len == 0) {
+        if (operands.items.len == 0 and !json_in) {
             cli.warn(ctx, "missing operand after {f}\nTry '{s} --help' for more information.", .{ cli.quoteaf(text), ctx.name });
             return 1;
         }
@@ -133,7 +138,7 @@ pub fn main(ctx: cli.Context) u8 {
         }
         change = .{ .mode_text = text };
     } else {
-        if (operands.items.len == 0) {
+        if (operands.items.len == 0 and !json_in) {
             cli.warn(ctx, "missing operand\nTry '{s} --help' for more information.", .{ctx.name});
             return 1;
         }
@@ -170,8 +175,12 @@ pub fn main(ctx: cli.Context) u8 {
         };
     }
 
+    var held: jsonin.Held = .{};
+    defer held.deinit();
+    const files = if (json_in) held.read(ctx, operands.items, true) orelse return 1 else operands.items;
+
     var status: u8 = 0;
-    for (operands.items) |f| {
+    for (files) |f| {
         if (p.recurse and p.preserve_root and cm.isRoot(ctx.io, f)) {
             const literal = std.mem.indexOfNone(u8, f, "/") == null;
             cli.warn(ctx, "it is dangerous to operate recursively on {f}{s}\nchmod: use --no-preserve-root to override this failsafe", .{ cli.quoteaf(f), if (literal) "" else " (same as '/')" });
@@ -258,5 +267,6 @@ const help_text = "Usage: chmod [OPTION]... MODE[,MODE]... FILE...\n" ++
     "  -L                     traverse every symbolic link to a directory\n" ++
     "                         encountered\n" ++
     "  -P                     do not traverse any symbolic links\n\n" ++
+    "      --json-in     take the files from JSON on standard input (not in GNU)\n" ++
     "      --help        display this help and exit\n" ++
     "      --version     output version information and exit\n";

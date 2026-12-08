@@ -32,7 +32,7 @@ printf '127.0.0.1 localhost\n127.0.1.1 %s\n' "$(hostname)" > /etc/hosts 2>/dev/n
 getent group staff >/dev/null || groupadd staff
 useradd --create-home --groups users,staff tester
 mkdir /work
-cp -r /src/build.zig /src/build.zig.zon /src/docs /src/src /src/test /src/tools /src/scripts /work/
+cp -r /src/build.zig /src/build.zig.zon /src/data /src/docs /src/src /src/test /src/tools /src/scripts /work/
 chown -R tester:tester /work
 
 cd /work
