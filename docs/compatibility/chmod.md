@@ -6,7 +6,7 @@ Status: implemented; 278 differential cases pass against GNU chmod 9.7 in indivi
 
 - POSIX.1-2024 (IEEE Std 1003.1-2024), `chmod`: https://pubs.opengroup.org/onlinepubs/9799919799/utilities/chmod.html (cited; the page was not re-read when this record was written, so the table below follows the GNU manual and marks only what is certain).
 - GNU coreutils 9.7 manual, node "chmod invocation" (`info '(coreutils) chmod invocation'`) and `chmod --help`, as installed on the development machine (`chmod (GNU coreutils) 9.7`).
-- GNU coreutils 9.7 `src/chmod.c`, read from https://raw.githubusercontent.com/coreutils/coreutils/v9.7/src/chmod.c on 2026-11-07 to settle two wording and behaviour questions (below). The implementation is independent; the file is GPL and was not copied.
+- GNU coreutils 9.7 `src/chmod.c`, read from https://raw.githubusercontent.com/coreutils/coreutils/v9.7/src/chmod.c on 2026-11-07 to settle two wording and behaviour questions (below). The library was rewritten on 2026-12-08 from POSIX, the manual and observed behaviour, without that file.
 - Behaviour was verified by running both binaries (`sh test/test_chmod.sh`),
   not by reading alone. The upstream source of the reference implementation was
   not consulted for this record; the implementation is independent.

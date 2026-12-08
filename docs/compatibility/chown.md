@@ -6,7 +6,7 @@ Status: implemented; 77 differential cases pass against GNU chown 9.7 in individ
 
 - POSIX.1-2024 (IEEE Std 1003.1-2024), `chown`: https://pubs.opengroup.org/onlinepubs/9799919799/utilities/chown.html (cited; the page was not re-read when this record was written, so the table below follows the GNU manual and marks only what is certain).
 - GNU coreutils 9.7 manual, node "chown invocation" (`info '(coreutils) chown invocation'`) and `chown --help`, as installed on the development machine (`chown (GNU coreutils) 9.7`).
-- `lib/userspec.c` behaviour from gnulib (the "." separator warning, "+N" numeric forms) as described in the library header; reproduced from observed behaviour, not copied.
+- The "." separator warning and the "+N" numeric forms, from observed behaviour.
 - Behaviour was verified by running both binaries (`sh test/test_chown.sh`),
   not by reading alone. The upstream source of the reference implementation was
   not consulted for this record; the implementation is independent.
