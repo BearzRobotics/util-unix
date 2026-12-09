@@ -46,7 +46,7 @@ printf '{"path":"a"}' | "$BIN/chmod" --json-in nonsense 2>/dev/null
 [ $? = 1 ] && ok "the mode is still checked" || bad "the mode is still checked"
 
 python3 - "$ROOT" "$BIN" <<'PY' && ok "description files match the programs" || bad "description files match the programs"
-import json, os, pathlib, subprocess, sys
+import json, os, pathlib, shutil, subprocess, sys
 
 root, bin_dir = sys.argv[1:3]
 build = pathlib.Path(root, "build.zig").read_text()
@@ -59,6 +59,18 @@ for name in files:
     help_text = subprocess.run([prog, "--help"], capture_output=True, text=True).stdout
     if d["command"] != name or d["version"] != 1 or not all(m in help_text for m in d["identify"]):
         bad.append(name + ": identify")
+    if not d["identify"]:
+        bad.append(name + ": identify is empty")
+    # a program of the same name elsewhere in PATH (GNU's) must not be taken for ours
+    path = [x for x in os.environ.get("PATH", "").split(":") if x and os.path.realpath(x) != os.path.realpath(bin_dir)]
+    other = shutil.which(name, path=":".join(path))
+    if other and os.path.realpath(other) != os.path.realpath(prog):
+        try:
+            theirs = subprocess.run([other, "--help"], capture_output=True, text=True, timeout=10).stdout
+        except Exception:
+            theirs = ""
+        if d["identify"] and all(m in theirs for m in d["identify"]):
+            bad.append(name + ": identify also matches " + other)
     if "json_args" in d:
         r = subprocess.run([prog, *d["json_args"]], capture_output=True, text=True)
         value = json.loads(r.stdout)
