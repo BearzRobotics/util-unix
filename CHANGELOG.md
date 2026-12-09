@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `--json` (not in GNU) on `groups`, `getent`, `pinky` and `stty` (`-a`; `--json`
+  alone implies it), `--json-in` on `chcon`. Description files in
+  `share/structured/` for all five.
+
 ## 0.7.0
 
 - **License:** the programs are now GPL-3.0-or-later. The library is
