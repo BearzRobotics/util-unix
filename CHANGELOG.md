@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
 
 - **License:** the programs are now GPL-3.0-or-later. The library is
   LGPL-2.1-or-later with a library usage exception.

@@ -379,4 +379,4 @@ POSIX.1-2024 XCU chapter 2 (Shell Command Language) and the utilities sh, cd, co
 
 # VERSION
 
-This manual describes util-unix 0.6.0 (see build.zig.zon).
+This manual describes util-unix 0.7.0 (see build.zig.zon).

@@ -51,4 +51,4 @@ The page of each command; `docs/decisions/0002-library-first-architecture.md` fo
 
 # VERSION
 
-This manual describes util-unix 0.6.0 (see build.zig.zon).
+This manual describes util-unix 0.7.0 (see build.zig.zon).
