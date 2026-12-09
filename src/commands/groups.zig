@@ -10,8 +10,9 @@ const uu = @import("util_unix");
 const cli = @import("../cli.zig");
 const shared = @import("../identity_cli.zig");
 
-const Option = enum { help, version };
+const Option = enum { json, help, version };
 const long_options = [_]cli.Long(Option){
+    .{ .name = "json", .tag = .json },
     .{ .name = "help", .tag = .help },
     .{ .name = "version", .tag = .version },
 };
@@ -19,6 +20,7 @@ const long_options = [_]cli.Long(Option){
 pub fn main(ctx: cli.Context) u8 {
     var users: std.ArrayList([]const u8) = .empty;
     defer users.deinit(ctx.gpa);
+    var as_json = false;
     var only_operands = false;
     var i: usize = 0;
     while (i < ctx.args.len) : (i += 1) {
@@ -42,9 +44,11 @@ pub fn main(ctx: cli.Context) u8 {
                 },
             };
             switch (option.tag) {
+                .json => as_json = true,
                 .help => return if (cli.writeStdout(ctx, help_text)) 0 else 1,
                 .version => return if (cli.printVersion(ctx)) 0 else 1,
             }
+            continue;
         }
         cli.invalidShort(ctx, a[1]);
         return 1;
@@ -72,8 +76,12 @@ pub fn main(ctx: cli.Context) u8 {
         };
         defer ctx.gpa.free(sup);
         const ids: uu.identity.Ids = .{ .uid = me.uid, .euid = me.euid, .gid = me.gid, .egid = me.egid, .groups = sup };
-        const ok = uu.identity.write(w, &db, opts, ids) catch return cli.outputFailed(ctx, &stdout, 1);
-        if (!ok) status = 1;
+        if (as_json) {
+            uu.identity.writeGroupsJson(w, &db, null, ids) catch return cli.outputFailed(ctx, &stdout, 1);
+        } else {
+            const ok = uu.identity.write(w, &db, opts, ids) catch return cli.outputFailed(ctx, &stdout, 1);
+            if (!ok) status = 1;
+        }
     } else for (users.items) |name| {
         const pw = db.userByName(name) orelse {
             w.flush() catch {};
@@ -83,6 +91,10 @@ pub fn main(ctx: cli.Context) u8 {
         };
         const ids = uu.identity.idsOfUser(&db, pw) catch return cli.outputFailed(ctx, &stdout, 1);
         defer ctx.gpa.free(ids.groups);
+        if (as_json) {
+            uu.identity.writeGroupsJson(w, &db, pw.name, ids) catch return cli.outputFailed(ctx, &stdout, 1);
+            continue;
+        }
         w.print("{s} : ", .{name}) catch return cli.outputFailed(ctx, &stdout, 1);
         const ok = uu.identity.write(w, &db, opts, ids) catch return cli.outputFailed(ctx, &stdout, 1);
         if (!ok) status = 1;
@@ -94,5 +106,6 @@ pub fn main(ctx: cli.Context) u8 {
 const help_text = "Usage: groups [OPTION]... [USERNAME]...\n" ++
     "Print group memberships for each USERNAME or, if no USERNAME is specified, for\n" ++
     "the current process (which may differ if the groups database has changed).\n" ++
+    "      --json        print the groups as JSON (not in GNU)\n" ++
     "      --help        display this help and exit\n" ++
     "      --version     output version information and exit\n";

@@ -173,6 +173,29 @@ pub fn writeJson(w: *Io.Writer, db: *const userdb.Db, ids: Ids) Io.Writer.Error!
     try w.writeAll("]}\n");
 }
 
+/// The `groups` form: {"user":NAME,"groups":[{"name":..,"gid":n},...]}, the
+/// groups in the order the text form lists them (the effective group first). A
+/// name the database lacks is null. `user` is the name asked for, or null for
+/// the current process's user when the database has no name for it.
+pub fn writeGroupsJson(w: *Io.Writer, db: *const userdb.Db, user: ?[]const u8, ids: Ids) Io.Writer.Error!void {
+    try w.writeAll("{\"user\":");
+    try json.writeOptString(w, user orelse userName(db, ids.uid));
+    try w.writeAll(",\"groups\":[");
+    try writeGroupEntry(w, db, ids.egid);
+    for (ids.groups) |g| {
+        if (g == ids.egid) continue;
+        try w.writeByte(',');
+        try writeGroupEntry(w, db, g);
+    }
+    try w.writeAll("]}\n");
+}
+
+fn writeGroupEntry(w: *Io.Writer, db: *const userdb.Db, gid: u32) Io.Writer.Error!void {
+    try w.writeAll("{\"name\":");
+    try json.writeOptString(w, groupName(db, gid));
+    try w.print(",\"gid\":{d}}}", .{gid});
+}
+
 fn userName(db: *const userdb.Db, uid: u32) ?[]const u8 {
     return if (db.userById(uid)) |u| u.name else null;
 }
@@ -275,6 +298,19 @@ test "json: names, nulls, and the effective group first" {
         "{\"uid\":1000,\"user\":\"alice\",\"gid\":1000,\"group\":\"alice\",\"euid\":0,\"euser\":\"root\"," ++
             "\"egid\":0,\"egroup\":\"root\",\"groups\":[{\"id\":0,\"name\":\"root\"},{\"id\":50,\"name\":\"staff\"}," ++
             "{\"id\":1000,\"name\":\"alice\"},{\"id\":77,\"name\":null}]}\n",
+        w.buffered(),
+    );
+}
+
+test "groups json: effective group first, unknown names null" {
+    var db = try userdb.Db.fromText(std.testing.allocator, test_passwd, test_group);
+    defer db.deinit();
+    var buf: [512]u8 = undefined;
+    var w: Io.Writer = .fixed(&buf);
+    const ids: Ids = .{ .uid = 1000, .euid = 1000, .gid = 1000, .egid = 1000, .groups = &.{ 50, 1000, 77 } };
+    try writeGroupsJson(&w, &db, null, ids);
+    try std.testing.expectEqualStrings(
+        "{\"user\":\"alice\",\"groups\":[{\"name\":\"alice\",\"gid\":1000},{\"name\":\"staff\",\"gid\":50},{\"name\":null,\"gid\":77}]}\n",
         w.buffered(),
     );
 }

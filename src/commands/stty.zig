@@ -15,13 +15,14 @@ const num = uu.num;
 const st = uu.stty;
 const cli = @import("../cli.zig");
 
-const Style = enum { changed, all, save };
+const Style = enum { changed, all, save, json };
 
-const Option = enum { all, save, file, help, version };
+const Option = enum { all, save, file, json, help, version };
 const long_options = [_]cli.Long(Option){
     .{ .name = "all", .tag = .all },
     .{ .name = "save", .tag = .save },
     .{ .name = "file", .tag = .file, .value = true },
+    .{ .name = "json", .tag = .json },
     .{ .name = "help", .tag = .help },
     .{ .name = "version", .tag = .version },
 };
@@ -39,8 +40,16 @@ pub fn main(ctx: cli.Context) u8 {
         cli.warn(ctx, "the options for verbose and stty-readable output styles are\nmutually exclusive", .{});
         return 1;
     }
-    const style: Style = if (args.save) .save else if (args.all) .all else .changed;
-    if (style != .changed and settings.items.len > 0) {
+    if (args.json and args.save) {
+        cli.warn(ctx, "--json cannot be combined with -g: the saved form is text", .{});
+        return 1;
+    }
+    if (args.json and settings.items.len > 0) {
+        cli.warn(ctx, "--json only reads the settings; modes may not be set", .{});
+        return 1;
+    }
+    const style: Style = if (args.save) .save else if (args.json) .json else if (args.all) .all else .changed;
+    if (style != .changed and style != .json and settings.items.len > 0) {
         cli.warn(ctx, "when specifying an output style, modes may not be set", .{});
         return 1;
     }
@@ -76,6 +85,11 @@ pub fn main(ctx: cli.Context) u8 {
             st.writeAll(out, term, ws, screenColumns(ctx)) catch return cli.outputFailed(ctx, &ow, 1);
             return finish(ctx, &ow);
         },
+        .json => {
+            const ws: ?st.WinSize = st.getWinSize(fd) catch null;
+            st.writeJson(out, term, ws) catch return cli.outputFailed(ctx, &ow, 1);
+            return finish(ctx, &ow);
+        },
         .save => {
             st.writeSave(out, term) catch return cli.outputFailed(ctx, &ow, 1);
             return finish(ctx, &ow);
@@ -107,6 +121,7 @@ pub fn main(ctx: cli.Context) u8 {
 const Arguments = struct {
     all: bool = false,
     save: bool = false,
+    json: bool = false,
     device: ?[]const u8 = null,
 };
 
@@ -143,6 +158,7 @@ fn readArguments(ctx: cli.Context, settings: *std.ArrayList([]const u8)) union(e
             switch (option.tag) {
                 .all => args.all = true,
                 .save => args.save = true,
+                .json => args.json = true,
                 .file => {
                     if (args.device != null) return .{ .exit = oneDevice(ctx) };
                     args.device = option.value;

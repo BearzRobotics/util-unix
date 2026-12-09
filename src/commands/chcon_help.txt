@@ -29,5 +29,6 @@ one takes effect.
                          encountered
   -P                     do not traverse any symbolic links (default)
 
+      --json-in     take the files from JSON on standard input (not in GNU)
       --help        display this help and exit
       --version     output version information and exit

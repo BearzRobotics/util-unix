@@ -9,8 +9,9 @@ const Io = std.Io;
 const uu = @import("util_unix");
 const chcon = uu.chcon;
 const cli = @import("../cli.zig");
+const jsonin = @import("../jsonin.zig");
 
-const Opt = enum { dereference, no_dereference, no_preserve_root, preserve_root, recursive, reference, verbose, user, role, type, range, help, version };
+const Opt = enum { dereference, no_dereference, no_preserve_root, preserve_root, recursive, reference, verbose, user, role, type, range, json_in, help, version };
 const long_options = [_]cli.Long(Opt){
     .{ .name = "dereference", .tag = .dereference },
     .{ .name = "no-dereference", .tag = .no_dereference },
@@ -23,6 +24,7 @@ const long_options = [_]cli.Long(Opt){
     .{ .name = "role", .tag = .role, .value = true },
     .{ .name = "type", .tag = .type, .value = true },
     .{ .name = "range", .tag = .range, .value = true },
+    .{ .name = "json-in", .tag = .json_in },
     .{ .name = "help", .tag = .help },
     .{ .name = "version", .tag = .version },
 };
@@ -34,6 +36,7 @@ pub fn main(ctx: cli.Context) u8 {
     var traversal: chcon.Traversal = .physical;
     var preserve_root = false;
     var reference: ?[]const u8 = null;
+    var json_in = false;
     var comps: uu.selinux.Components = .{};
     var operands = std.ArrayList([]const u8).empty;
     defer operands.deinit(ctx.gpa);
@@ -73,6 +76,7 @@ pub fn main(ctx: cli.Context) u8 {
                 .role => comps.role = value,
                 .type => comps.type = value,
                 .range => comps.range = value,
+                .json_in => json_in = true,
                 .help => return if (cli.writeStdout(ctx, help_text)) 0 else 1,
                 .version => return if (cli.printVersion(ctx)) 0 else 1,
             }
@@ -139,20 +143,20 @@ pub fn main(ctx: cli.Context) u8 {
     var target: chcon.Target = undefined;
 
     if (reference) |ref| {
-        if (rest.len == 0) return missing(ctx, null);
+        if (rest.len == 0 and !json_in) return missing(ctx, null);
         full = uu.selinux.getFileContext(ctx.gpa, ref, true) catch |e| {
             cli.warn(ctx, "failed to get security context of {f}: {s}", .{ cli.quoteaf(ref), contextErrText(e) });
             return 1;
         };
         target = .{ .full = full.? };
     } else if (comps.any()) {
-        if (rest.len == 0) return missing(ctx, null);
+        if (rest.len == 0 and !json_in) return missing(ctx, null);
         target = .{ .partial = comps };
     } else {
         if (rest.len == 0) return missing(ctx, null);
         const context = rest[0];
         rest = rest[1..];
-        if (rest.len == 0) return missing(ctx, context);
+        if (rest.len == 0 and !json_in) return missing(ctx, context);
         target = .{ .full = context };
     }
 
@@ -170,6 +174,10 @@ pub fn main(ctx: cli.Context) u8 {
             return 1;
         };
     }
+    // the context stays an argument; only the files come from the records
+    var held: jsonin.Held = .{};
+    defer held.deinit();
+    if (json_in) rest = held.read(ctx, rest, true) orelse return 1;
     var rep: Reporter = .{ .ctx = ctx };
     opts.reporter = .{ .context = &rep, .on_event = Reporter.onEvent };
     const ok = chcon.run(ctx.io, ctx.gpa, opts, rest) catch {

@@ -10,9 +10,10 @@ const Io = std.Io;
 const uu = @import("util_unix");
 const cli = @import("../cli.zig");
 
-const Option = enum { lookup, help, version };
+const Option = enum { lookup, json, help, version };
 const long_options = [_]cli.Long(Option){
     .{ .name = "lookup", .tag = .lookup },
+    .{ .name = "json", .tag = .json },
     .{ .name = "help", .tag = .help },
     .{ .name = "version", .tag = .version },
 };
@@ -21,6 +22,7 @@ pub fn main(ctx: cli.Context) u8 {
     var o: uu.pinky.Options = .{ .now = 0 };
     var users = std.ArrayList([]const u8).empty;
     defer users.deinit(ctx.gpa);
+    var as_json = false;
     var only_operands = false;
 
     var i: usize = 0;
@@ -46,6 +48,7 @@ pub fn main(ctx: cli.Context) u8 {
             };
             switch (option.tag) {
                 .lookup => {},
+                .json => as_json = true,
                 .help => return if (cli.writeStdout(ctx, help_text)) 0 else 1,
                 .version => return if (cli.printVersion(ctx)) 0 else 1,
             }
@@ -95,7 +98,7 @@ pub fn main(ctx: cli.Context) u8 {
 
     if (o.long) {
         for (users.items) |u| {
-            uu.pinky.writeLong(ctx.io, ctx.gpa, out, &db, u, o) catch |e| {
+            (if (as_json) uu.pinky.writeLongJson(ctx.io, ctx.gpa, out, &db, u) else uu.pinky.writeLong(ctx.io, ctx.gpa, out, &db, u, o)) catch |e| {
                 if (w.err == null) cli.warn(ctx, "{f}: {s}", .{ cli.quotef(u), cli.errText(e) });
                 return cli.outputFailed(ctx, &w, 1);
             };
@@ -115,7 +118,11 @@ pub fn main(ctx: cli.Context) u8 {
             break :utc uu.localtime.Zone{};
         };
         defer zone.deinit();
-        uu.pinky.writeShort(ctx.io, out, data, &zone, &db, users.items, o) catch return cli.outputFailed(ctx, &w, 1);
+        if (as_json) {
+            uu.pinky.writeShortJson(ctx.io, out, data, &db, users.items, o.now) catch return cli.outputFailed(ctx, &w, 1);
+        } else {
+            uu.pinky.writeShort(ctx.io, out, data, &zone, &db, users.items, o) catch return cli.outputFailed(ctx, &w, 1);
+        }
     }
     out.flush() catch return cli.outputFailed(ctx, &w, 1);
     return 0;
@@ -133,6 +140,7 @@ const help_text = "Usage: pinky [OPTION]... [USER]...\n\n" ++
     "  -q              omit the user's full name, remote host and idle time\n" ++
     "                  in short format\n" ++
     "      --lookup    attempt to canonicalize hostnames via DNS\n" ++
+    "      --json      print the result as JSON (not in GNU)\n" ++
     "      --help        display this help and exit\n" ++
     "      --version     output version information and exit\n\n" ++
     "A lightweight 'finger' program;  print user information.\n" ++

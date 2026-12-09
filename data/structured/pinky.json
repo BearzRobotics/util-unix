@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "command": "pinky",
+  "identify": [
+    "print the result as JSON (not in GNU)"
+  ],
+  "json_args": [
+    "--json"
+  ],
+  "columns": [
+    "user",
+    "name",
+    "line",
+    "idle",
+    "time",
+    "host"
+  ],
+  "types": {
+    "time": "epoch_seconds"
+  }
+}

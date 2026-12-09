@@ -22,6 +22,8 @@ A .plan or .project file is shown only if it is a regular file that the account 
 
 **-f**: omit the heading line. **-w**: omit the real name. **-i**: omit the real name and the remote host. **-q**: omit the real name, remote host and idle time.
 
+**--json**: print the result as JSON (not in GNU). Short format: one array of the sessions the text form would list (limited to the USERs named), one object each with `user`, `name` (the real name, null without an account), `line`, `mesg` (`+` writable, `-` not, `?` no such terminal, as in `who --json`), `idle` (seconds since the terminal was used, null when unknown), `pid`, `host` and `time` (epoch seconds). Long format (**-l**): one object per USER, one per line, with `user`, `name`, `dir`, `shell`, `project` and `plan` (the files' contents, null when there is none to show, by the rule above; at most 1 MiB of each is given); for a USER the database lacks every key but `user` is null. The column and line options (**-b -h -p -f -w -i -q**) do not apply to JSON.
+
 **--lookup**: accepted and ignored (no DNS). **--help**, **--version**: print and exit 0.
 
 # OUTPUT

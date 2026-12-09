@@ -20,6 +20,7 @@ const userdb = @import("userdb.zig");
 const utmp = @import("utmp.zig");
 const fsown = @import("fsown.zig");
 const who = @import("who.zig");
+const json = @import("json.zig");
 const localtime = @import("localtime.zig");
 
 pub const Options = struct {
@@ -118,15 +119,114 @@ fn writeField(w: *Io.Writer, text: []const u8, width: usize, o: Options) Io.Writ
 /// owns or that anyone may read: a link to another's private file shows
 /// nothing. A missing or unreadable file is skipped, as GNU does.
 fn showHomeFile(io: Io, gpa: Allocator, w: *Io.Writer, pw: userdb.Passwd, name: []const u8, heading: []const u8, o: Options) !void {
+    const fd = (try openHomeFile(io, gpa, pw, name)) orelse return;
+    defer fsown.closeHandle(fd);
+    try w.writeAll(heading);
+    try copyFile(io, w, fd, o.mask_controls);
+}
+
+/// The file `name` of `pw`'s home directory, open, when it may be shown (see
+/// `showHomeFile`).
+fn openHomeFile(io: Io, gpa: Allocator, pw: userdb.Passwd, name: []const u8) !?std.posix.fd_t {
     const path = try std.fmt.allocPrint(gpa, "{s}/{s}", .{ pw.dir, name });
     defer gpa.free(path);
     try io.checkCancel();
-    const fd = fsown.openForChange(Io.Dir.cwd(), path, .read) catch return;
+    const fd = fsown.openForChange(Io.Dir.cwd(), path, .read) catch return null;
+    const st = fsown.statHandle(fd) catch {
+        fsown.closeHandle(fd);
+        return null;
+    };
+    if (!st.isReg() or (st.uid != pw.uid and st.mode & 0o004 == 0)) {
+        fsown.closeHandle(fd);
+        return null;
+    }
+    return fd;
+}
+
+/// The most of a .project or .plan file that `writeLongJson` reads.
+pub const max_home_file = 1 << 20;
+
+/// A home file as a JSON string, or null when it is not to be shown. Longer
+/// than `max_home_file` bytes, only that many are given.
+fn writeHomeFileJson(io: Io, gpa: Allocator, w: *Io.Writer, pw: userdb.Passwd, name: []const u8) !void {
+    const fd = (try openHomeFile(io, gpa, pw, name)) orelse return w.writeAll("null");
     defer fsown.closeHandle(fd);
-    const st = fsown.statHandle(fd) catch return;
-    if (!st.isReg() or (st.uid != pw.uid and st.mode & 0o004 == 0)) return;
-    try w.writeAll(heading);
-    try copyFile(io, w, fd, o.mask_controls);
+    const file: Io.File = .{ .handle = fd, .flags = .{ .nonblocking = false } };
+    var text: std.ArrayList(u8) = .empty;
+    defer text.deinit(gpa);
+    var chunk: [4096]u8 = undefined;
+    while (text.items.len < max_home_file) {
+        const n = file.readStreaming(io, &.{&chunk}) catch |err| switch (err) {
+            error.EndOfStream => break,
+            else => return err,
+        };
+        if (n == 0) break;
+        try text.appendSlice(gpa, chunk[0..@min(n, max_home_file - text.items.len)]);
+    }
+    try json.writeString(w, text.items);
+}
+
+/// Long format as JSON: one object on a line for one account:
+/// {"user","name","dir","shell","project","plan"}. The real name is as in the
+/// text form; for a login the database lacks, every key but "user" is null.
+/// The text form's -b, -h and -p do not apply. `project` and `plan` are the
+/// files' contents, or null when there is none to show.
+pub fn writeLongJson(io: Io, gpa: Allocator, w: *Io.Writer, db: *const userdb.Db, login: []const u8) !void {
+    try w.writeAll("{\"user\":");
+    try json.writeString(w, login);
+    const pw = db.userByName(login) orelse
+        return w.writeAll(",\"name\":null,\"dir\":null,\"shell\":null,\"project\":null,\"plan\":null}\n");
+    const name_buf = try gpa.alloc(u8, pw.gecos.len + std.mem.count(u8, pw.gecos, "&") * pw.name.len);
+    defer gpa.free(name_buf);
+    try w.writeAll(",\"name\":");
+    try json.writeString(w, realName(name_buf, pw.gecos, pw.name));
+    try w.writeAll(",\"dir\":");
+    try json.writeString(w, pw.dir);
+    try w.writeAll(",\"shell\":");
+    try json.writeString(w, pw.shell);
+    try w.writeAll(",\"project\":");
+    try writeHomeFileJson(io, gpa, w, pw, ".project");
+    try w.writeAll(",\"plan\":");
+    try writeHomeFileJson(io, gpa, w, pw, ".plan");
+    try w.writeAll("}\n");
+}
+
+/// Short format as JSON: one array of the user sessions in `data`, limited to
+/// the logins in `users` when that list is not empty. Keys, as in `who`'s
+/// records where they match: user, line, pid, host, time (epoch seconds) and
+/// mesg ("+" writable, "-" not, "?" no such terminal); name is the real name
+/// (null without an account), idle the seconds since the terminal was last
+/// used (null when unknown).
+pub fn writeShortJson(io: Io, w: *Io.Writer, data: []const u8, db: *const userdb.Db, users: []const []const u8, now: i64) Io.Writer.Error!void {
+    try w.writeByte('[');
+    var n: usize = 0;
+    var nbuf: [512]u8 = undefined;
+    var i: usize = 0;
+    while (utmp.record(data, i)) |r| : (i += 1) {
+        if (!utmp.isUserProcess(r)) continue;
+        if (users.len > 0) {
+            var wanted = false;
+            for (users) |u| {
+                if (std.mem.eql(u8, u[0..@min(u.len, 32)], r.user)) wanted = true;
+            }
+            if (!wanted) continue;
+        }
+        const info = who.ttyInfo(io, r.line);
+        try w.writeAll(if (n == 0) "\n" else ",\n");
+        n += 1;
+        try w.writeAll("{\"user\":");
+        try json.writeString(w, r.user);
+        try w.writeAll(",\"name\":");
+        if (db.userByName(r.user)) |pw| try json.writeString(w, realName(&nbuf, pw.gecos, pw.name)) else try w.writeAll("null");
+        try w.writeAll(",\"line\":");
+        try json.writeString(w, utmp.shortLine(r.line));
+        try w.print(",\"mesg\":\"{s}\",\"idle\":", .{if (!info.exists) "?" else if (info.group_writable) "+" else "-"});
+        if (info.atime) |a| try w.print("{d}", .{@max(now -| a, 0)}) else try w.writeAll("null");
+        try w.print(",\"pid\":{d},\"host\":", .{r.pid});
+        try json.writeString(w, r.host);
+        try w.print(",\"time\":{d}}}", .{r.time});
+    }
+    try w.writeAll(if (n == 0) "]\n" else "\n]\n");
 }
 
 /// Copy the open file to `w`, however long it is.
@@ -305,4 +405,35 @@ test "short format golden output" {
     w = .fixed(&buf);
     try writeShort(t.io, &w, &rec, &zone, &db, &.{"bob"}, .{ .now = 0, .heading = false });
     try t.expectEqualStrings("", w.buffered());
+}
+
+test "json: short and long forms" {
+    const t = std.testing;
+    var db = try userdb.Db.fromText(t.allocator, "alice:x:1:1:Alice Smith,,:/nonexistent/alice:/bin/sh\n", "");
+    defer db.deinit();
+    var rec: [utmp.record_size]u8 = @splat(0);
+    const endian = @import("builtin").cpu.arch.endian();
+    std.mem.writeInt(i16, rec[0..2], 7, endian);
+    @memcpy(rec[8..16], "nosuchpt");
+    @memcpy(rec[44..49], "alice");
+    @memcpy(rec[76..85], "h.example");
+    utmp.putTime(utmp.native, &rec, 1762518896);
+    var buf: [1024]u8 = undefined;
+    var w: Io.Writer = .fixed(&buf);
+    try writeShortJson(t.io, &w, &rec, &db, &.{}, 1762600000);
+    try t.expectEqualStrings(
+        "[\n{\"user\":\"alice\",\"name\":\"Alice Smith\",\"line\":\"nosuchpt\",\"mesg\":\"?\",\"idle\":null,\"pid\":0,\"host\":\"h.example\",\"time\":1762518896}\n]\n",
+        w.buffered(),
+    );
+    w = .fixed(&buf);
+    try writeShortJson(t.io, &w, &rec, &db, &.{"bob"}, 0);
+    try t.expectEqualStrings("[]\n", w.buffered());
+    w = .fixed(&buf);
+    try writeLongJson(t.io, t.allocator, &w, &db, "alice");
+    try writeLongJson(t.io, t.allocator, &w, &db, "nosuch");
+    try t.expectEqualStrings(
+        "{\"user\":\"alice\",\"name\":\"Alice Smith\",\"dir\":\"/nonexistent/alice\",\"shell\":\"/bin/sh\",\"project\":null,\"plan\":null}\n" ++
+            "{\"user\":\"nosuch\",\"name\":null,\"dir\":null,\"shell\":null,\"project\":null,\"plan\":null}\n",
+        w.buffered(),
+    );
 }

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "command": "stty",
+  "identify": [
+    "print the settings of -a as JSON (not in GNU)"
+  ],
+  "json_args": [
+    "--json"
+  ],
+  "shape": "map"
+}

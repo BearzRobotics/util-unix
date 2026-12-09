@@ -22,6 +22,7 @@
 
 const std = @import("std");
 const num = @import("num.zig");
+const json = @import("json.zig");
 const builtin = @import("builtin");
 const Io = std.Io;
 const linux = std.os.linux;
@@ -844,6 +845,53 @@ pub fn writeAll(w: *Io.Writer, t: Termios, ws: ?WinSize, max_col: usize) Io.Writ
         }
     }
     try wrap.endLine();
+}
+
+/// A special character as `writeChar` shows it, for JSON: null when undefined.
+fn writeCharJson(w: *Io.Writer, c: u8) Io.Writer.Error!void {
+    if (c == 0) return w.writeAll("null");
+    var buf: [8]u8 = undefined;
+    var f: Io.Writer = .fixed(&buf);
+    writeVisible(&f, c) catch unreachable;
+    try json.writeString(w, f.buffered());
+}
+
+/// `stty -a` as one JSON object on a line, with what the text form shows:
+/// "speed" (a number, or {"input","output"} when they differ), "rows" and
+/// "columns" (null when the size is unknown), "line", "special" (name to the
+/// text form's `^C`, null when undefined), "min", "time", "flags" (every
+/// on/off setting to a boolean) and "values" (the settings that are one of a
+/// set, such as cs8, as the names the text form shows).
+pub fn writeJson(w: *Io.Writer, t: Termios, ws: ?WinSize) Io.Writer.Error!void {
+    const i = inputSpeed(t);
+    const o = outputSpeed(t);
+    if (i == o) {
+        try w.print("{{\"speed\":{d}", .{o});
+    } else try w.print("{{\"speed\":{{\"input\":{d},\"output\":{d}}}", .{ i, o });
+    if (ws) |s| try w.print(",\"rows\":{d},\"columns\":{d}", .{ s.rows, s.cols }) else try w.writeAll(",\"rows\":null,\"columns\":null");
+    try w.print(",\"line\":{d},\"special\":{{", .{t.line});
+    for (control_chars, 0..) |c, n| {
+        if (n > 0) try w.writeByte(',');
+        try w.print("\"{s}\":", .{c.name});
+        try writeCharJson(w, t.cc[c.index]);
+    }
+    try w.print("}},\"min\":{d},\"time\":{d},\"flags\":{{", .{ t.cc[VMIN], t.cc[VTIME] });
+    var first = true;
+    for (modes) |m| {
+        if (m.kind == .combination or m.omit or m.mask != 0) continue;
+        if (!first) try w.writeByte(',');
+        first = false;
+        try w.print("\"{s}\":{}", .{ m.name, active(t, m) });
+    }
+    try w.writeAll("},\"values\":[");
+    first = true;
+    for (modes) |m| {
+        if (m.kind == .combination or m.omit or m.mask == 0 or !active(t, m)) continue;
+        if (!first) try w.writeByte(',');
+        first = false;
+        try w.print("\"{s}\"", .{m.name});
+    }
+    try w.writeAll("]}\n");
 }
 
 /// Plain `stty`: the speed, the line discipline and whatever differs from

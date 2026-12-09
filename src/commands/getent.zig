@@ -13,11 +13,12 @@ const Io = std.Io;
 const uu = @import("util_unix").getent;
 const cli = @import("../cli.zig");
 
-const Option = enum { no_addrconfig, no_idn, service, help, usage, version };
+const Option = enum { no_addrconfig, no_idn, service, json, help, usage, version };
 const long_options = [_]cli.Long(Option){
     .{ .name = "no-addrconfig", .tag = .no_addrconfig },
     .{ .name = "no-idn", .tag = .no_idn },
     .{ .name = "service", .tag = .service, .value = true },
+    .{ .name = "json", .tag = .json },
     .{ .name = "help", .tag = .help },
     .{ .name = "usage", .tag = .usage },
     .{ .name = "version", .tag = .version },
@@ -29,6 +30,7 @@ pub fn main(ctx: cli.Context) u8 {
     var operands: std.ArrayList([]const u8) = .empty;
     defer operands.deinit(ctx.gpa);
     var service: ?[]const u8 = null;
+    var as_json = false;
 
     const args = ctx.args;
     var i: usize = 0;
@@ -58,6 +60,7 @@ pub fn main(ctx: cli.Context) u8 {
             switch (option.tag) {
                 .no_addrconfig, .no_idn => {},
                 .service => service = option.value,
+                .json => as_json = true,
                 .help => return if (cli.writeStdout(ctx, help_text)) 0 else 1,
                 .usage => return if (cli.writeStdout(ctx, usage_text)) 0 else 1,
                 .version => return if (cli.printVersion(ctx)) 0 else 1,
@@ -123,7 +126,7 @@ pub fn main(ctx: cli.Context) u8 {
     const keys = operands.items[1..];
     var status: u8 = 0;
     if (keys.len == 0) {
-        const outcome = if (files_ok) query(ctx, db, null, &stdout) else uu.Outcome.not_found;
+        const outcome = if (files_ok) query(ctx, db, null, &stdout, as_json) else uu.Outcome.not_found;
         switch (outcome) {
             .found => {},
             .not_found => status = 2,
@@ -136,16 +139,16 @@ pub fn main(ctx: cli.Context) u8 {
             },
         }
     } else for (keys) |key| {
-        const outcome = if (files_ok) query(ctx, db, key, &stdout) else uu.Outcome.not_found;
+        const outcome = if (files_ok) query(ctx, db, key, &stdout, as_json) else uu.Outcome.not_found;
         if (outcome == .not_found) status = 2;
     }
     w.flush() catch return cli.outputFailed(ctx, &stdout, 1);
     return status;
 }
 
-fn query(ctx: cli.Context, db: uu.Database, key: ?[]const u8, stdout: *Io.File.Writer) uu.Outcome {
+fn query(ctx: cli.Context, db: uu.Database, key: ?[]const u8, stdout: *Io.File.Writer, as_json: bool) uu.Outcome {
     const w = &stdout.interface;
-    return uu.query(ctx.io, ctx.gpa, db, key, .{}, w) catch |e| {
+    return uu.query(ctx.io, ctx.gpa, db, key, .{ .json = as_json }, w) catch |e| {
         w.flush() catch {};
         if (stdout.err) |cause| cli.writeError(ctx, cause) else cli.warn(ctx, "{s}", .{cli.errText(e)});
         std.process.exit(1);
@@ -167,6 +170,7 @@ const help_text = "Usage: getent [OPTION...] database [key ...]\n" ++
     "                             (with ahosts*)\n" ++
     "  -i, --no-idn               disable IDN encoding\n" ++
     "  -s, --service=CONFIG       Service configuration to be used\n" ++
+    "      --json                 print each entry as a JSON object (not in GNU)\n" ++
     "  -?, --help                 Give this help list\n" ++
     "      --usage                Give a short usage message\n" ++
     "  -V, --version              Print program version\n\n" ++

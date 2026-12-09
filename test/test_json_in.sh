@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# test_json_in.sh - --json-in of chmod, chown and chgrp (not in GNU), and the
+# test_json_in.sh - --json-in of chmod, chown, chgrp and chcon (not in GNU), and the
 # description files in data/structured (decision 0007). Needs python3.
 # a memory-limited scope of its own, so a runaway case cannot take the caller down
 [ "${TEST_CONTAINED:-}" = "cg:$(cat /proc/self/cgroup 2>/dev/null)" ] || exec sh "$(dirname "$0")/contain.sh" sh "$0" "$@"
@@ -45,6 +45,21 @@ printf '{"path":"a"}\n{"name":"b"}\n' | "$BIN/chmod" --json-in 600 2>/dev/null
 printf '{"path":"a"}' | "$BIN/chmod" --json-in nonsense 2>/dev/null
 [ $? = 1 ] && ok "the mode is still checked" || bad "the mode is still checked"
 
+# chcon: no SELinux is needed to see that the records are read and checked
+out=$(printf '[]' | "$BIN/chcon" --json-in a:b:c:d 2>&1) && [ -z "$out" ] && ok "chcon: no records, nothing to do" || bad "chcon: no records: $out"
+out=$(printf '{"path":"a"}' | "$BIN/chcon" --json-in a:b:c:d a 2>&1) && bad "chcon: operands beside the option" || { [ $? = 1 ] && ok "chcon: operands beside the option are refused" || bad "chcon: operands status"; }
+out=$(printf '{"path":"sp ace"}\n{"path":"total","total":true}\n' | "$BIN/chcon" --json-in a:b:c:d 2>&1); rc=$?
+[ $rc = 1 ] && case $out in *"sp ace"*) true;; *) false;; esac && ok "chcon --json-in reads the files from the records" || bad "chcon --json-in reads the records: $rc $out"
+out=$(printf '{"path":"a"}\n{"name":"b"}\n' | "$BIN/chcon" --json-in a:b:c:d 2>&1); rc=$?
+[ $rc = 1 ] && case $out in *"record 2"*) true;; *) false;; esac && ok "chcon: a bad record is refused before any file is touched" || bad "chcon: bad record: $rc $out"
+out=$(printf '{"path":"b\\ufffd"}' | "$BIN/chcon" --json-in a:b:c:d 2>&1); rc=$?
+[ $rc = 1 ] && case $out in *"path_bytes"*) true;; *) false;; esac && ok "chcon: U+FFFD without path_bytes is refused" || bad "chcon: U+FFFD: $rc $out"
+out=$(printf '{"path":"a"}' | "$BIN/chcon" --json-in 2>&1); [ $? = 1 ] && ok "chcon: --json-in still needs a context" || bad "chcon: no context: $out"
+out=$(printf '{"path":"a"}' | "$BIN/chcon" --json-in -t type_t 2>&1); rc=$?
+[ $rc = 1 ] && case $out in *"missing operand"*) false;; *) true;; esac && ok "chcon: components stand without file operands" || bad "chcon: components: $rc $out"
+out=$(printf '{"path":"a"}' | "$BIN/chcon" --json-in --reference=nosuch 2>&1); rc=$?
+[ $rc = 1 ] && case $out in *"nosuch"*) true;; *) false;; esac && ok "chcon: --reference stays an argument" || bad "chcon: --reference: $rc $out"
+
 python3 - "$ROOT" "$BIN" <<'PY' && ok "description files match the programs" || bad "description files match the programs"
 import json, os, pathlib, shutil, subprocess, sys
 
@@ -71,7 +86,7 @@ for name in files:
             theirs = ""
         if d["identify"] and all(m in theirs for m in d["identify"]):
             bad.append(name + ": identify also matches " + other)
-    if "json_args" in d:
+    if "json_args" in d and "columns" in d:
         r = subprocess.run([prog, *d["json_args"]], capture_output=True, text=True)
         value = json.loads(r.stdout)
         records = value if isinstance(value, list) else [value]

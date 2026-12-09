@@ -12,6 +12,8 @@ Prints the group names of each USERNAME, or of the calling process with none. Sa
 
 # OPTIONS
 
+**--json**: print one JSON object per USERNAME (or one for the calling process), one per line (not in GNU): `{"user":NAME,"groups":[{"name":..,"gid":N},...]}`, the effective group first as in the text form. `user` is the name asked for, or for the calling process the name of its user (null when the database has none); a group the database has no name for has `"name":null`, and no warning is printed. An unknown USERNAME is reported on standard error as in the text form, exit status 1, and costs only its own line.
+
 **--help**, **--version**: print and exit 0.
 
 # OPERANDS

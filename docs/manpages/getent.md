@@ -18,6 +18,9 @@ Looks up each key in the named database and prints the matching entries in the s
 **-A**, **--no-addrconfig**, **-i**, **--no-idn**
 : Accepted and ignored.
 
+**--json**
+: Print each entry found as one JSON object on a line, with the database's fields as keys (not in GNU). A key not found prints nothing and the exit status is as without the option (2). Keys by database: passwd `name`, `password`, `uid`, `gid`, `gecos`, `dir`, `shell`; group `name`, `password`, `gid`, `members` (a list); shadow `name`, `password`, `last_change`, `min`, `max`, `warn`, `inactive`, `expire`, `flag` (numbers, null where the field is empty); gshadow `name`, `password`, `admins`, `members` (lists); hosts `address`, `name`, `aliases`; ahosts, ahostsv4, ahostsv6 `address`, `name`, `types` (one object per address, not one line per socket type); services `name`, `port`, `protocol`, `aliases`; protocols and rpc `name`, `number`, `aliases`; networks `name`, `address`, `aliases`; ethers `address`, `name`; aliases `name`, `members`; initgroups `user`, `gids`. netgroup cannot be listed, with or without the option.
+
 **-?**, **--help**, **--usage**, **-V**, **--version**
 : Print and exit 0.
 

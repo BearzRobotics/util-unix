@@ -38,7 +38,7 @@ const Mode = enum {
 };
 
 /// The commands with a file in data/structured.
-const described = [_][]const u8{ "chgrp", "chmod", "chown", "id", "uname", "who" };
+const described = [_][]const u8{ "chcon", "chgrp", "chmod", "chown", "getent", "groups", "id", "pinky", "stty", "uname", "who" };
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});

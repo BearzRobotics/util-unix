@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "command": "groups",
+  "identify": [
+    "print the groups as JSON (not in GNU)"
+  ],
+  "json_args": [
+    "--json"
+  ],
+  "columns": [
+    "user",
+    "groups"
+  ]
+}

@@ -7,6 +7,7 @@ Mandatory arguments to long options are mandatory for short options too.
   -a, --all          print all current settings in human-readable form
   -g, --save         print all current settings in a stty-readable form
   -F, --file=DEVICE  open and use the specified DEVICE instead of stdin
+      --json        print the settings of -a as JSON (not in GNU)
       --help        display this help and exit
       --version     output version information and exit
 

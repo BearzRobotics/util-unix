@@ -30,7 +30,7 @@ Combinations: `evenp oddp parity nl ek sane cooked raw pass8 litout cbreak decct
 
 # OPTIONS
 
-**-a**, **--all**: all settings, human-readable. **-g**, **--save**: settings in stty-readable form. **-F** DEVICE, **--file=**DEVICE: use DEVICE instead of standard input. **--help**, **--version**: print and exit 0.
+**-a**, **--all**: all settings, human-readable. **-g**, **--save**: settings in stty-readable form. **-F** DEVICE, **--file=**DEVICE: use DEVICE instead of standard input. **--json**: print what **-a** shows as one JSON object on a line (not in GNU): `speed` (a number, or `{"input":N,"output":N}` when they differ), `rows` and `columns` (null when the size is unknown), `line`, `special` (each special character as the text form shows it, such as `"^C"`, null when undefined), `min`, `time`, `flags` (every on/off setting to true or false) and `values` (the settings that are one of a set, such as `cs8`, `nl0`, `ff0`, that are active). It implies **-a**, and is refused, with a diagnostic and status 1, with a SETTING operand (only reading is structured) or with **-g** (the saved form stays text). **--help**, **--version**: print and exit 0.
 
 # OUTPUT
 

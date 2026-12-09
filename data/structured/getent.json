@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "command": "getent",
+  "identify": [
+    "print each entry as a JSON object (not in GNU)"
+  ],
+  "json_args": [
+    "--json"
+  ]
+}

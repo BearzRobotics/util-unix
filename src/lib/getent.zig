@@ -22,6 +22,7 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const userdb = @import("userdb.zig");
 const nscd = @import("nscd.zig");
+const json = @import("json.zig");
 
 pub const Database = enum {
     passwd,
@@ -86,6 +87,9 @@ pub const Options = struct {
     /// Socket of the cache daemon, asked for a passwd, group or initgroups
     /// key; null for the files alone. Not asked when `path` is set.
     nscd: ?[]const u8 = nscd.default_socket,
+    /// One JSON object per entry, one per line, with the database's fields as
+    /// keys (decision 0007), instead of the text line.
+    json: bool = false,
 };
 
 pub const Error = error{ OutOfMemory, WriteFailed } || Io.Dir.ReadFileAllocError;
@@ -96,6 +100,15 @@ const max_file_bytes = 64 * 1024 * 1024;
 /// key, list every entry. A file that is missing, or that we may not read
 /// (shadow files as an ordinary user), counts as an empty database, as it does
 /// for glibc's files backend.
+///
+/// With `opts.json` each entry is an object on one line. Keys by database:
+/// passwd name, password, uid, gid, gecos, dir, shell; group name, password,
+/// gid, members; shadow name, password, last_change, min, max, warn, inactive,
+/// expire, flag (numbers, null when empty); gshadow name, password, admins,
+/// members; hosts address, name, aliases; ahosts* address, name, types;
+/// services name, port, protocol, aliases; protocols and rpc name, number,
+/// aliases; networks name, address, aliases; ethers address, name; aliases
+/// name, members; initgroups user, gids.
 pub fn query(io: Io, gpa: Allocator, db: Database, key: ?[]const u8, opts: Options, w: *Io.Writer) Error!Outcome {
     if (db == .netgroup) return if (key == null) .enumeration_unsupported else .not_found;
     const text = try readFile(io, gpa, opts.dir orelse Io.Dir.cwd(), opts.path orelse db.defaultPath().?);
@@ -103,6 +116,7 @@ pub fn query(io: Io, gpa: Allocator, db: Database, key: ?[]const u8, opts: Optio
 
     if (key == null and db == .initgroups) return .enumeration_unsupported;
 
+    const j = opts.json;
     var any = false;
     var lines = std.mem.splitScalar(u8, text, '\n');
     switch (db) {
@@ -111,7 +125,7 @@ pub fn query(io: Io, gpa: Allocator, db: Database, key: ?[]const u8, opts: Optio
             if (key) |k| {
                 if (!keyNames(k, e.uid, e.name)) continue;
             }
-            try writeUser(w, e);
+            try writeUser(w, e, j);
             any = true;
             if (key != null) break;
         },
@@ -120,7 +134,7 @@ pub fn query(io: Io, gpa: Allocator, db: Database, key: ?[]const u8, opts: Optio
             if (key) |k| {
                 if (!keyNames(k, e.gid, e.name)) continue;
             }
-            try writeGroup(w, e);
+            try writeGroup(w, e, j);
             any = true;
             if (key != null) break;
         },
@@ -129,14 +143,23 @@ pub fn query(io: Io, gpa: Allocator, db: Database, key: ?[]const u8, opts: Optio
             var f = std.mem.splitScalar(u8, line, ':');
             const name = f.next().?;
             if (key) |k| if (!std.mem.eql(u8, name, k)) continue;
-            try w.print("{s}:{s}", .{ name, f.next() orelse "" });
+            if (j) {
+                try w.writeAll("{\"name\":");
+                try json.writeString(w, name);
+                try w.writeAll(",\"password\":");
+                try json.writeString(w, f.next() orelse "");
+            } else try w.print("{s}:{s}", .{ name, f.next() orelse "" });
             // lstchg, min, max, warn, inact, expire, flag: numbers or empty.
-            for (0..7) |_| {
+            const shadow_keys = [_][]const u8{ "last_change", "min", "max", "warn", "inactive", "expire", "flag" };
+            for (shadow_keys) |field_key| {
                 const field = f.next() orelse "";
                 const n = num.parseInt(i64, field, 10) catch null;
-                if (n) |v| try w.print(":{d}", .{v}) else try w.writeAll(":");
+                if (j) {
+                    try w.print(",\"{s}\":", .{field_key});
+                    if (n) |v| try w.print("{d}", .{v}) else try w.writeAll("null");
+                } else if (n) |v| try w.print(":{d}", .{v}) else try w.writeAll(":");
             }
-            try w.writeByte('\n');
+            try w.writeAll(if (j) "}\n" else "\n");
             any = true;
             if (key != null) break;
         },
@@ -145,24 +168,37 @@ pub fn query(io: Io, gpa: Allocator, db: Database, key: ?[]const u8, opts: Optio
             var f = std.mem.splitScalar(u8, line, ':');
             const name = f.next().?;
             if (key) |k| if (!std.mem.eql(u8, name, k)) continue;
-            try w.print("{s}:{s}:{s}:{s}\n", .{ name, f.next() orelse "", f.next() orelse "", f.next() orelse "" });
+            const password = f.next() orelse "";
+            const admins = f.next() orelse "";
+            const members = f.next() orelse "";
+            if (j) {
+                try w.writeAll("{\"name\":");
+                try json.writeString(w, name);
+                try w.writeAll(",\"password\":");
+                try json.writeString(w, password);
+                try w.writeAll(",\"admins\":");
+                try writeCommaList(w, admins);
+                try w.writeAll(",\"members\":");
+                try writeCommaList(w, members);
+                try w.writeAll("}\n");
+            } else try w.print("{s}:{s}:{s}:{s}\n", .{ name, password, admins, members });
             any = true;
             if (key != null) break;
         },
-        .services => any = try services(&lines, key, w),
-        .protocols => any = try numbered(&lines, key, w, .protocols),
-        .rpc => any = try numbered(&lines, key, w, .rpc),
-        .networks => any = try networks(&lines, key, w),
-        .hosts => any = try hosts(&lines, key, w),
+        .services => any = try services(&lines, key, w, j),
+        .protocols => any = try numbered(&lines, key, w, .protocols, j),
+        .rpc => any = try numbered(&lines, key, w, .rpc, j),
+        .networks => any = try networks(&lines, key, w, j),
+        .hosts => any = try hosts(&lines, key, w, j),
         // Without a key glibc lists the hosts file like `hosts` does.
-        .ahosts, .ahostsv4, .ahostsv6 => any = if (key) |k| try addrinfo(&lines, k, db, w) else try hosts(&lines, null, w),
-        .ethers => any = try ethers(&lines, key, w),
-        .aliases => any = try aliases(io, gpa, opts.dir orelse Io.Dir.cwd(), &lines, key, w),
-        .initgroups => any = try initgroups(gpa, text, key.?, daemonSocket(opts), w),
+        .ahosts, .ahostsv4, .ahostsv6 => any = if (key) |k| try addrinfo(&lines, k, db, w, j) else try hosts(&lines, null, w, j),
+        .ethers => any = try ethers(&lines, key, w, j),
+        .aliases => any = try aliases(io, gpa, opts.dir orelse Io.Dir.cwd(), &lines, key, w, j),
+        .initgroups => any = try initgroups(gpa, text, key.?, daemonSocket(opts), w, j),
         .netgroup => unreachable,
     }
     if (!any) if (key) |k| if (daemonSocket(opts)) |socket| {
-        any = try fromDaemon(gpa, socket, db, k, w);
+        any = try fromDaemon(gpa, socket, db, k, w, j);
     };
     return if (any) .found else .not_found;
 }
@@ -171,11 +207,52 @@ fn daemonSocket(opts: Options) ?[]const u8 {
     return if (opts.path == null) opts.nscd else null;
 }
 
-fn writeUser(w: *Io.Writer, e: anytype) Io.Writer.Error!void {
+fn writeUser(w: *Io.Writer, e: anytype, j: bool) Io.Writer.Error!void {
+    if (j) {
+        try w.writeAll("{\"name\":");
+        try json.writeString(w, e.name);
+        try w.writeAll(",\"password\":");
+        try json.writeString(w, e.passwd);
+        try w.print(",\"uid\":{d},\"gid\":{d},\"gecos\":", .{ e.uid, e.gid });
+        try json.writeString(w, e.gecos);
+        try w.writeAll(",\"dir\":");
+        try json.writeString(w, e.dir);
+        try w.writeAll(",\"shell\":");
+        try json.writeString(w, e.shell);
+        return w.writeAll("}\n");
+    }
     try w.print("{s}:{s}:{d}:{d}:{s}:{s}:{s}\n", .{ e.name, e.passwd, e.uid, e.gid, e.gecos, e.dir, e.shell });
 }
 
-fn writeGroup(w: *Io.Writer, e: anytype) Io.Writer.Error!void {
+/// A comma-separated list as a JSON array of strings; empty items are left out.
+fn writeCommaList(w: *Io.Writer, text: []const u8) Io.Writer.Error!void {
+    try w.writeByte('[');
+    var first = true;
+    var it = std.mem.splitScalar(u8, text, ',');
+    while (it.next()) |item| {
+        if (item.len == 0) continue;
+        if (!first) try w.writeByte(',');
+        first = false;
+        try json.writeString(w, item);
+    }
+    try w.writeByte(']');
+}
+
+fn writeGroup(w: *Io.Writer, e: anytype, j: bool) Io.Writer.Error!void {
+    if (j) {
+        try w.writeAll("{\"name\":");
+        try json.writeString(w, e.name);
+        try w.writeAll(",\"password\":");
+        try json.writeString(w, e.passwd);
+        try w.print(",\"gid\":{d},\"members\":[", .{e.gid});
+        var members = userdb.memberIterator(e.members);
+        var separator: []const u8 = "";
+        while (members.next()) |m| : (separator = ",") {
+            try w.writeAll(separator);
+            try json.writeString(w, m);
+        }
+        return w.writeAll("]}\n");
+    }
     try w.print("{s}:{s}:{d}:", .{ e.name, e.passwd, e.gid });
     var members = userdb.memberIterator(e.members);
     var separator: []const u8 = "";
@@ -184,7 +261,7 @@ fn writeGroup(w: *Io.Writer, e: anytype) Io.Writer.Error!void {
 }
 
 /// A user or group that the file does not have.
-fn fromDaemon(gpa: Allocator, socket: []const u8, db: Database, key: []const u8, w: *Io.Writer) Error!bool {
+fn fromDaemon(gpa: Allocator, socket: []const u8, db: Database, key: []const u8, w: *Io.Writer, j: bool) Error!bool {
     if (db != .passwd and db != .group) return false;
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
@@ -199,10 +276,10 @@ fn fromDaemon(gpa: Allocator, socket: []const u8, db: Database, key: []const u8,
     }
     if (db == .passwd) {
         const user = try nscd.user(arena, socket, if (by_id) .user_by_id else .user_by_name, asked) orelse return false;
-        try writeUser(w, user);
+        try writeUser(w, user, j);
     } else {
         const group = try nscd.group(arena, socket, if (by_id) .group_by_id else .group_by_name, asked) orelse return false;
-        try writeGroup(w, group);
+        try writeGroup(w, group, j);
     }
     return true;
 }
@@ -259,13 +336,25 @@ fn fields(line: []const u8) std.mem.TokenIterator(u8, .any) {
     return std.mem.tokenizeAny(u8, line, " \t");
 }
 
+/// The rest of a line's fields as a JSON array of strings.
+fn writeAliasList(w: *Io.Writer, it: *std.mem.TokenIterator(u8, .any)) !void {
+    try w.writeByte('[');
+    var first = true;
+    while (it.next()) |a| {
+        if (!first) try w.writeByte(',');
+        first = false;
+        try json.writeString(w, a);
+    }
+    try w.writeByte(']');
+}
+
 fn printAliases(w: *Io.Writer, it: *std.mem.TokenIterator(u8, .any)) !void {
     while (it.next()) |a| try w.print(" {s}", .{a});
 }
 
 // -- services -----------------------------------------------------------------
 
-fn services(lines: *std.mem.SplitIterator(u8, .scalar), key: ?[]const u8, w: *Io.Writer) !bool {
+fn services(lines: *std.mem.SplitIterator(u8, .scalar), key: ?[]const u8, w: *Io.Writer, j: bool) !bool {
     // Key: NAME[/PROTO] or PORT[/PROTO].
     var want_name: ?[]const u8 = null;
     var want_port: ?u32 = null;
@@ -304,9 +393,19 @@ fn services(lines: *std.mem.SplitIterator(u8, .scalar), key: ?[]const u8, w: *Io
                 if (!hit) continue;
             }
         }
-        try w.print("{s:<21} {d}/{s}", .{ name, port, proto });
-        try printAliases(w, &it);
-        try w.writeByte('\n');
+        if (j) {
+            try w.writeAll("{\"name\":");
+            try json.writeString(w, name);
+            try w.print(",\"port\":{d},\"protocol\":", .{port});
+            try json.writeString(w, proto);
+            try w.writeAll(",\"aliases\":");
+            try writeAliasList(w, &it);
+            try w.writeAll("}\n");
+        } else {
+            try w.print("{s:<21} {d}/{s}", .{ name, port, proto });
+            try printAliases(w, &it);
+            try w.writeByte('\n');
+        }
         any = true;
         if (key != null) break;
     }
@@ -317,7 +416,7 @@ fn services(lines: *std.mem.SplitIterator(u8, .scalar), key: ?[]const u8, w: *Io
 
 const Numbered = enum { protocols, rpc };
 
-fn numbered(lines: *std.mem.SplitIterator(u8, .scalar), key: ?[]const u8, w: *Io.Writer, kind: Numbered) !bool {
+fn numbered(lines: *std.mem.SplitIterator(u8, .scalar), key: ?[]const u8, w: *Io.Writer, kind: Numbered, j: bool) !bool {
     var any = false;
     while (lines.next()) |raw| {
         const line = stripComment(raw);
@@ -340,14 +439,22 @@ fn numbered(lines: *std.mem.SplitIterator(u8, .scalar), key: ?[]const u8, w: *Io
             }
             if (!hit) continue;
         }
-        switch (kind) {
-            .protocols => try w.print("{s:<21} {d}", .{ name, number }),
-            .rpc => try w.print("{s:<15} {d}", .{ name, number }),
+        if (j) {
+            try w.writeAll("{\"name\":");
+            try json.writeString(w, name);
+            try w.print(",\"number\":{d},\"aliases\":", .{number});
+            try writeAliasList(w, &it);
+            try w.writeAll("}\n");
+        } else {
+            switch (kind) {
+                .protocols => try w.print("{s:<21} {d}", .{ name, number }),
+                .rpc => try w.print("{s:<15} {d}", .{ name, number }),
+            }
+            // rpc: the first alias is preceded by two spaces, later ones by one.
+            if (kind == .rpc and it.peek() != null) try w.writeByte(' ');
+            try printAliases(w, &it);
+            try w.writeByte('\n');
         }
-        // rpc: the first alias is preceded by two spaces, later ones by one.
-        if (kind == .rpc and it.peek() != null) try w.writeByte(' ');
-        try printAliases(w, &it);
-        try w.writeByte('\n');
         any = true;
         if (key != null) break;
     }
@@ -381,7 +488,7 @@ fn formatNetwork(w: *Io.Writer, value: u32) !void {
     try w.print("{d}.{d}.{d}.{d}", .{ v >> 24, (v >> 16) & 0xff, (v >> 8) & 0xff, v & 0xff });
 }
 
-fn networks(lines: *std.mem.SplitIterator(u8, .scalar), key: ?[]const u8, w: *Io.Writer) !bool {
+fn networks(lines: *std.mem.SplitIterator(u8, .scalar), key: ?[]const u8, w: *Io.Writer, j: bool) !bool {
     const key_net: ?u32 = if (key) |k| parseNetwork(k) else null;
     var any = false;
     while (lines.next()) |raw| {
@@ -403,10 +510,20 @@ fn networks(lines: *std.mem.SplitIterator(u8, .scalar), key: ?[]const u8, w: *Io
             }
             if (!hit) continue;
         }
-        try w.print("{s:<21} ", .{name});
-        try formatNetwork(w, addr);
-        try printAliases(w, &it);
-        try w.writeByte('\n');
+        if (j) {
+            try w.writeAll("{\"name\":");
+            try json.writeString(w, name);
+            try w.writeAll(",\"address\":\"");
+            try formatNetwork(w, addr);
+            try w.writeAll("\",\"aliases\":");
+            try writeAliasList(w, &it);
+            try w.writeAll("}\n");
+        } else {
+            try w.print("{s:<21} ", .{name});
+            try formatNetwork(w, addr);
+            try printAliases(w, &it);
+            try w.writeByte('\n');
+        }
         any = true;
         if (key != null) break;
     }
@@ -506,7 +623,17 @@ fn nextHost(lines: *std.mem.SplitIterator(u8, .scalar)) ?HostEntry {
     return null;
 }
 
-fn printHost(w: *Io.Writer, e: HostEntry) !void {
+fn printHost(w: *Io.Writer, e: HostEntry, j: bool) !void {
+    if (j) {
+        var names = e.names;
+        try w.writeAll("{\"address\":\"");
+        try e.addr.format(w);
+        try w.writeAll("\",\"name\":");
+        try json.writeString(w, names.next().?);
+        try w.writeAll(",\"aliases\":");
+        try writeAliasList(w, &names);
+        return w.writeAll("}\n");
+    }
     // "%-15s %s ..." : the address padded to 15 columns, then the names.
     var names = e.names;
     const len = e.addr.textLen();
@@ -524,11 +651,11 @@ fn hasName(e: HostEntry, name: []const u8) bool {
     return false;
 }
 
-fn hosts(lines: *std.mem.SplitIterator(u8, .scalar), key: ?[]const u8, w: *Io.Writer) !bool {
+fn hosts(lines: *std.mem.SplitIterator(u8, .scalar), key: ?[]const u8, w: *Io.Writer, j: bool) !bool {
     var any = false;
     if (key == null) {
         while (nextHost(lines)) |e| {
-            try printHost(w, e);
+            try printHost(w, e, j);
             any = true;
         }
         return any;
@@ -536,7 +663,7 @@ fn hosts(lines: *std.mem.SplitIterator(u8, .scalar), key: ?[]const u8, w: *Io.Wr
     const k = key.?;
     if (Address.parse(k)) |want| {
         while (nextHost(lines)) |e| if (e.addr.eql(want)) {
-            try printHost(w, e);
+            try printHost(w, e, j);
             return true;
         };
         return false;
@@ -547,7 +674,7 @@ fn hosts(lines: *std.mem.SplitIterator(u8, .scalar), key: ?[]const u8, w: *Io.Wr
         lines.* = start;
         while (nextHost(lines)) |e| {
             if ((e.addr == .v6) == want_v6 and hasName(e, k)) {
-                try printHost(w, e);
+                try printHost(w, e, j);
                 return true;
             }
         }
@@ -556,7 +683,7 @@ fn hosts(lines: *std.mem.SplitIterator(u8, .scalar), key: ?[]const u8, w: *Io.Wr
 }
 
 /// ahosts, ahostsv4, ahostsv6: one STREAM/DGRAM/RAW triple per address.
-fn addrinfo(lines: *std.mem.SplitIterator(u8, .scalar), key: []const u8, db: Database, w: *Io.Writer) !bool {
+fn addrinfo(lines: *std.mem.SplitIterator(u8, .scalar), key: []const u8, db: Database, w: *Io.Writer, j: bool) !bool {
     var any = false;
     const literal = Address.parse(key);
     while (nextHost(lines)) |e| {
@@ -578,6 +705,16 @@ fn addrinfo(lines: *std.mem.SplitIterator(u8, .scalar), key: []const u8, db: Dat
             var n = e.names;
             break :blk n.next().?;
         };
+        if (j) {
+            try w.writeAll("{\"address\":\"");
+            try shown.format(w);
+            try w.writeAll("\",\"name\":");
+            try json.writeString(w, canonical);
+            try w.writeAll(",\"types\":[\"STREAM\",\"DGRAM\",\"RAW\"]}\n");
+            any = true;
+            if (literal != null) break;
+            continue;
+        }
         const types = [_][]const u8{ "STREAM", "DGRAM ", "RAW   " };
         for (types, 0..) |t, i| {
             const len = shown.textLen();
@@ -606,7 +743,7 @@ fn parseMac(text: []const u8) ?[6]u8 {
     return if (n == 6) mac else null;
 }
 
-fn ethers(lines: *std.mem.SplitIterator(u8, .scalar), key: ?[]const u8, w: *Io.Writer) !bool {
+fn ethers(lines: *std.mem.SplitIterator(u8, .scalar), key: ?[]const u8, w: *Io.Writer, j: bool) !bool {
     var any = false;
     while (lines.next()) |raw| {
         const line = stripComment(raw);
@@ -619,7 +756,11 @@ fn ethers(lines: *std.mem.SplitIterator(u8, .scalar), key: ?[]const u8, w: *Io.W
             const hit = if (parseMac(k)) |wanted| std.mem.eql(u8, &wanted, &mac) else std.mem.eql(u8, host, k);
             if (!hit) continue;
         }
-        try w.print("{x}:{x}:{x}:{x}:{x}:{x} {s}\n", .{ mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], host });
+        if (j) {
+            try w.print("{{\"address\":\"{x}:{x}:{x}:{x}:{x}:{x}\",\"name\":", .{ mac[0], mac[1], mac[2], mac[3], mac[4], mac[5] });
+            try json.writeString(w, host);
+            try w.writeAll("}\n");
+        } else try w.print("{x}:{x}:{x}:{x}:{x}:{x} {s}\n", .{ mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], host });
         any = true;
         if (key != null) break;
     }
@@ -632,7 +773,7 @@ fn ethers(lines: *std.mem.SplitIterator(u8, .scalar), key: ?[]const u8, w: *Io.W
 /// FILE (one level), and an entry whose file cannot be read is left out. An
 /// entry without members is not listed. (Where there are two commas in a row
 /// glibc 2.43 never returns; the empty member is skipped here.)
-fn aliases(io: Io, gpa: Allocator, dir: Io.Dir, lines: *std.mem.SplitIterator(u8, .scalar), key: ?[]const u8, w: *Io.Writer) !bool {
+fn aliases(io: Io, gpa: Allocator, dir: Io.Dir, lines: *std.mem.SplitIterator(u8, .scalar), key: ?[]const u8, w: *Io.Writer, j: bool) !bool {
     var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();
     var any = false;
@@ -664,6 +805,19 @@ fn aliases(io: Io, gpa: Allocator, dir: Io.Dir, lines: *std.mem.SplitIterator(u8
             if (!try addMembers(io, a, dir, &members, part, true)) break false;
         } else true;
         if (!complete or members.items.len == 0) continue;
+        if (j) {
+            try w.writeAll("{\"name\":");
+            try json.writeString(w, name);
+            try w.writeAll(",\"members\":[");
+            for (members.items, 0..) |m, n| {
+                if (n > 0) try w.writeByte(',');
+                try json.writeString(w, m);
+            }
+            try w.writeAll("]}\n");
+            any = true;
+            if (key != null) break;
+            continue;
+        }
         try w.print("{s}: ", .{name});
         // glibc's getent pads short names to a column
         if (name.len < 14) try w.splatByteAll(' ', 14 - name.len);
@@ -717,14 +871,19 @@ fn addMembers(io: Io, a: Allocator, dir: Io.Dir, out: *std.ArrayList([]const u8)
 /// file order and then those only the cache daemon knows, after the user name
 /// padded to 21 columns. glibc leaves the user's primary group out of this
 /// list, and so do we.
-fn initgroups(gpa: Allocator, group_text: []const u8, user: []const u8, socket: ?[]const u8, w: *Io.Writer) !bool {
+fn initgroups(gpa: Allocator, group_text: []const u8, user: []const u8, socket: ?[]const u8, w: *Io.Writer, j: bool) !bool {
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     var listed: std.AutoHashMapUnmanaged(u32, void) = .empty;
     // Whether or not USER is in the passwd file, as for glibc: a deleted
     // account's memberships show.
-    try w.print("{s:<21}", .{user});
+    if (j) {
+        try w.writeAll("{\"user\":");
+        try json.writeString(w, user);
+        try w.writeAll(",\"gids\":[");
+    } else try w.print("{s:<21}", .{user});
+    var n_gids: usize = 0;
     var gl = std.mem.splitScalar(u8, group_text, '\n');
     while (gl.next()) |line| {
         const g = userdb.parseGroup(line) orelse continue;
@@ -733,16 +892,24 @@ fn initgroups(gpa: Allocator, group_text: []const u8, user: []const u8, socket: 
             if (std.mem.eql(u8, m, user)) break true;
         } else false;
         if (!member) continue;
-        try w.print(" {d}", .{g.gid});
+        try writeGid(w, j, &n_gids, g.gid);
         try listed.put(arena, g.gid, {});
     }
     if (socket) |s| if (try nscd.groupsOf(arena, s, user)) |ids| {
         for (ids) |id| {
-            if (!(try listed.getOrPut(arena, id)).found_existing) try w.print(" {d}", .{id});
+            if (!(try listed.getOrPut(arena, id)).found_existing) try writeGid(w, j, &n_gids, id);
         }
     };
-    try w.writeByte('\n');
+    try w.writeAll(if (j) "]}\n" else "\n");
     return true;
+}
+
+fn writeGid(w: *Io.Writer, j: bool, n: *usize, gid: u32) Io.Writer.Error!void {
+    if (j) {
+        if (n.* > 0) try w.writeByte(',');
+        try w.print("{d}", .{gid});
+    } else try w.print(" {d}", .{gid});
+    n.* += 1;
 }
 
 // -- Tests ----------------------------------------------------------------------
@@ -868,4 +1035,21 @@ test "aliases: continuation lines, quotes and the column, as glibc" {
     try expectQuery(.aliases, "lost", file, .not_found, "");
     // expectQuery's file is "data": including it from itself goes one level
     try expectQuery(.aliases, "self", "x\nself: :include:data\n", .found, "self:           x, self: :include:data\n");
+}
+
+test "json: one object per entry" {
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(testing.allocator);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "data", .data = "adm:x:4:syslog,al\"ice\nroot:x:0:\n" });
+    var aw: Io.Writer.Allocating = .init(testing.allocator);
+    defer aw.deinit();
+    const r = try query(testing.io, testing.allocator, .group, null, .{ .path = "data", .dir = tmp.dir, .json = true }, &aw.writer);
+    try testing.expectEqual(Outcome.found, r);
+    try testing.expectEqualStrings(
+        "{\"name\":\"adm\",\"password\":\"x\",\"gid\":4,\"members\":[\"syslog\",\"al\\\"ice\"]}\n" ++
+            "{\"name\":\"root\",\"password\":\"x\",\"gid\":0,\"members\":[]}\n",
+        aw.written(),
+    );
 }

@@ -10,6 +10,8 @@ chcon - change the SELinux security context of files
 
     chcon [OPTION]... --reference=RFILE FILE...
 
+    chcon [OPTION]... --json-in CONTEXT < records
+
 # DESCRIPTION
 
 Sets the `security.selinux` attribute of each FILE to CONTEXT, to RFILE's context, or, with **-u -r -t -l**, to the file's current context with those parts replaced. A context is `user:role:type[:range]`.
@@ -29,6 +31,8 @@ Sets the `security.selinux` attribute of each FILE to CONTEXT, to RFILE's contex
 **-v**, **--verbose**: print `changing security context of 'FILE'` for each file.
 
 **--preserve-root**: refuse **-R** on `/`. **--no-preserve-root**: do not (the default).
+
+**--json-in**: take the files from JSON records on standard input, one array or one object per line, as `ls --json` and `find -json` of util-core write them: each file is `path_bytes` if the record has it, else `path`; records with `"total":true` are skipped. The context (CONTEXT, **--reference**, **-u -r -t -l**) stays an ordinary argument, so with a CONTEXT it is still the one operand. Every record is checked first, and a bad one means nothing is changed; a `path` containing U+FFFD with no `path_bytes` is refused. No records, nothing to do. It cannot be combined with file operands (usage error, status 1). Nothing is read as JSON without this option. Not in GNU chcon.
 
 **--help**, **--version**: print and exit 0.
 

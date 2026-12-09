@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "command": "chcon",
+  "identify": [
+    "take the files from JSON on standard input (not in GNU)"
+  ],
+  "json_in_args": [
+    "--json-in"
+  ]
+}
