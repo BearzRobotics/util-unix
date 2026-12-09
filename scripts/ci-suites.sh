@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Run the behavioural suites in a throwaway Ubuntu 26.04 container. The
 # differential tests compare with the GNU tools of that release (gnu-coreutils
 # 9.7, glibc 2.43); other distributions' builds differ in stty and uname output.

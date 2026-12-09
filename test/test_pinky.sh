@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 # pinky: the long format (-l) is compared against GNU pinky 9.7 inside a user and
 # mount namespace (unshare -rm) with a synthetic /etc/passwd bind-mounted and
 # throw-away home directories. The short format cannot be compared: the GNU

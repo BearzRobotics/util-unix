@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Fuzz tests: passwd(5) and group(5) text (lib/userdb.zig). Pattern: see
 //! src/fuzz/seed.zig and the util-core decision on fuzzing. Invariants: no crash, no
 //! leak, lookups agree with the parsed entries, no field of a parsed line holds the

@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 # test_sh_lint.sh - shellcheck as an oracle for the sh test corpus and parser.
 #
 # 1. Corpus hygiene: every snippet of test_sh.sh outside its EXEMPT section

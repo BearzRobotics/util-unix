@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! `--json-in`: the files a command works on, taken from JSON records on
 //! standard input (docs/decisions/0007-json-output.md). Never guessed: only the
 //! option makes a command read its input this way.

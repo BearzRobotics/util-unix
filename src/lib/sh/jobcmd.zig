@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! The job-control utilities: `jobs`, `fg`, `bg`, `wait` and the job-specifier
 //! half of `kill` (POSIX.1-2024 XCU `jobs`, `fg`, `bg`, `wait`, `kill`).
 //! Messages follow dash and FreeBSD sh ("No current job", "No such job: %9").

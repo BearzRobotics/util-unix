@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Resource limits for fuzz targets (decision 0010).
 //!
 //! A fuzzer feeds arbitrary input to code that sizes buffers from it (a printf width,

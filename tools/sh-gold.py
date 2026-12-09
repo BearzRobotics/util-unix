@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 """sh-gold.py - compare the behaviour of our sh with the other shells on a set
 of snippets, and classify every snippet by the maintainer's gold-standard rule
 (docs/decisions/0009-posix-sh.md).

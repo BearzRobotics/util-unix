@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! SELinux security contexts: the text form, the extended attribute that holds a
 //! file's context, and the per-process context files. The engine behind chcon
 //! and runcon.

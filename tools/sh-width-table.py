@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Usage: python3 -I tools/sh-width-table.py > src/lib/sh/width_table.zig
 import sys, unicodedata as u
 def ranges(pred):
@@ -25,5 +25,5 @@ def table(name, doc, r):
 z = ranges(zero)
 # the tag and variation selector characters beyond the planes scanned
 z += [[0xe0001, 0xe0001], [0xe0020, 0xe007f], [0xe0100, 0xe01ef]]
-sys.stdout.write("// SPDX-License-Identifier: GPL-2.0-or-later\n//! Column widths, generated from Unicode %s (EastAsianWidth and the general\n//! categories). Do not edit by hand.\n\n// The tables stay four ranges to a line.\n// zig fmt: off\n" % u.unidata_version)
+sys.stdout.write("// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception\n//! Column widths, generated from Unicode %s (EastAsianWidth and the general\n//! categories). Do not edit by hand.\n//! The Unicode data is under the license in LICENSE.Unicode.\n\n// The tables stay four ranges to a line.\n// zig fmt: off\n" % u.unidata_version)
 sys.stdout.write(table("zero_width", "Characters that take no column, from U+0300 up.", z) + "\n" + table("wide", "Characters that take two columns.", ranges(wide)))

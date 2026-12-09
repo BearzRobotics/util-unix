@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! pinky: a lightweight finger. Short format lists the user sessions found in a
 //! utmp-format file; long format describes accounts from the passwd file and the
 //! users' `.project` and `.plan` files.

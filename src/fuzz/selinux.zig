@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Fuzz tests: SELinux context strings (lib/selinux.zig `edit`) and the chcon walk
 //! (lib/chcon.zig) on a tree in std.testing.tmpDir. Invariants: no crash, no leak, no
 //! hang (symbolic-link cycles included); an edited context keeps the

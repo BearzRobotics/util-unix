@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 # hostname: differential tests against hostname 3.25 (Debian). The host name is
 # never changed: setting needs root, and the unprivileged runs below compare the
 # refusals. Name completion is checked against whatever /etc/hosts says on this

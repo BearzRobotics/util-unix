@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 # test_sh_diag.sh - exact diagnostics: for every case in sh_diag/cases.txt the
 # rich style message (header, excerpt, caret column, note, help), the exit
 # status, the posix-style message, the json record and the

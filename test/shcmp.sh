@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 # shcmp.sh - generic multi-shell comparison runner (sourced by test_sh*.sh).
 #
 # Every case is a shell snippet run with `-c` by each installed reference

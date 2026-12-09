@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Fuzz tests: stty (lib/stty.zig). Settings argument vectors are interpreted with the
 //! library's parsing and mode-application functions on an in-memory `Termios`; the
 //! formatting functions print arbitrary terminal states. No terminal is ever opened.

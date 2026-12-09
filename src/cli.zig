@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Shared command-line facilities for the executable wrappers: the
 //! per-invocation context handed to every command frontend, option-matching
 //! helpers that follow getopt_long, and diagnostics.
@@ -142,7 +142,7 @@ pub fn printVersion(ctx: Context) bool {
     const text = std.fmt.bufPrint(&buf,
         \\{s} (util-unix) {s}
         \\Copyright (c) 2026 Dakota Keeler and the util-unix contributors.
-        \\License GPL-2.0-or-later <https://www.gnu.org/licenses/old-licenses/gpl-2.0.html>.
+        \\License GPL-3.0-or-later <https://www.gnu.org/licenses/gpl-3.0.html>.
         \\This is free software: you are free to change and redistribute it.
         \\There is NO WARRANTY, to the extent permitted by law.
         \\

@@ -1,5 +1,5 @@
 #!/bin/bash
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Build the versioned source tarball for a release.
 #
 #   scripts/release.sh --check   only the consistency checks (CI runs this)

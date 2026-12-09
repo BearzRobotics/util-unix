@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 # contain.sh - run a command so that a runaway in it cannot harm the caller.
 #
 #   sh test/contain.sh COMMAND [ARG...]

@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 # fetch-sh-corpora.sh - download the third-party POSIX shell test corpora that
 # test/test_sh_corpora.sh runs `sh` against. Nothing is committed to this
 # repository: the files are fetched at pinned commits into

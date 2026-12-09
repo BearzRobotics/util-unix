@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! Local calendar time from a time zone database file (TZif, RFC 8536).
 //!
 //! Used by who and pinky, which print login times in local

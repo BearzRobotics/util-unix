@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! who: report who is logged in, from a utmp-format file.
 //!
 //! References: POSIX.1-2024 who; GNU coreutils 9.7 manual, "who invocation"

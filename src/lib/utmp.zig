@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! The login accounting file (utmp/wtmp), Linux layout.
 //!
 //! The size of `struct utmp` depends on the architecture. Where glibc keeps the

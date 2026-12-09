@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Fuzz tests: uname formatting (lib/uname.zig) on arbitrary utsname contents, host-name
 //! helpers and hosts-file name completion (lib/hostname.zig; the host name is never
 //! set), and local time conversion (lib/localtime.zig) for any instant and any TZif

@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 # test_nscd.sh - accounts that only the name service cache daemon knows
 # (decision 0012). A stand-in daemon runs in a sandbox, where the system's
 # programs and ours must give the same answers. Needs python3 and bwrap.

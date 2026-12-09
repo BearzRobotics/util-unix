@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! Client of the name service cache daemon socket, which nscd, nsncd and
 //! unscd serve. It gives accounts that are not in /etc/passwd and /etc/group
 //! (LDAP and the like) to a program that does not load NSS modules

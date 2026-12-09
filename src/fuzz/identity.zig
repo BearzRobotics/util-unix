@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Fuzz tests: id/groups formatting (lib/identity.zig) for arbitrary ids and databases.
 //! Invariants: no crash, no leak; text output ends in its terminator; JSON output
 //! always parses.

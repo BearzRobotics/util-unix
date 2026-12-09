@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! sh: thin wrapper over `util_unix.sh`.
 //!
 //! sh [-abCefhimnuvx] [-o option] [+o option] [-c command [name [arg ...]] |

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Fuzz tests: chmod mode strings (lib/mode.zig) and chmod itself (lib/chmod.zig), the
 //! latter with arbitrary mode text applied to a tree in std.testing.tmpDir. Invariants:
 //! no crash, no leak, no hang, a mode is at most 07777, and a mode text that

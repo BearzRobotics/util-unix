@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! What the recursive walks of chmod, chown/chgrp and chcon share: the
 //! directory stack, the step from one entry to the next, which links to follow,
 //! the path shown to the user, and the check that what was opened is what was

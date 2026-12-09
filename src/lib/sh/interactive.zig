@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! The interactive shell: prompts, the read-eval loop, line editing on a
 //! terminal, history, the ENV startup file and the signal rules of POSIX.1-2024
 //! sh ("INTERACTIVE USE", XCU 2.5.3 PS1/PS2/ENV, "Signals and Error Handling").

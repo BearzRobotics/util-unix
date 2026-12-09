@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! id: thin wrapper over `util_unix.identity`.
 //!
 //! Names come from the user database of `userdb.zig` (decision 0012). SELinux

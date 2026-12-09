@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* resetsig.c: run a command with every signal disposition reset to the default and
  * the signal mask empty. The yash sig*-p tests need their runner started this way (the
  * original is yash's own tests/resetsig.c; this is an independent equivalent) so that

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Pseudo-terminal harness for the interactive tests of sh (test_sh_interactive.sh).
 
 Every session runs in its own session (pty.fork), is capped by a deadline and is

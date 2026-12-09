@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! Tab completion for the interactive shell: the `readline.CompleteFn` the
 //! shell installs. The editor does not touch the file system; this module
 //! does, through `sys.zig`, on behalf of the shell.

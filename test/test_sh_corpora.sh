@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 # test_sh_corpora.sh - run `sh` against the third-party POSIX shell test
 # corpora fetched by tools/fetch-sh-corpora.sh (never committed):
 #

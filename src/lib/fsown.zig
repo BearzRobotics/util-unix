@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! File ownership primitives that `std.Io` (Zig 0.17.1) lacks.
 //!
 //! Two gaps, checked 2026-11-07 against `~/.zvm/0.17.1/lib/std/Io`:

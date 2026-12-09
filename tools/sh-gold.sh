@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 # sh-gold.sh - run tools/sh-gold.py (gold-standard comparison of our sh with
 # dash, FreeBSD sh, bash, busybox ash and yash) under a systemd scope cap.
 #

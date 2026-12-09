@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 """sh-gold-doc.py - regenerate the DIFFERENCES table of docs/posix-shell-differences.md
 and the statistics of docs/compatibility/sh.md from a tools/sh-gold.py run.
 

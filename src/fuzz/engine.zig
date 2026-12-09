@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Our fuzz engine (decision 0010). Zig 0.17.1's built-in fuzzer does not run here (a
 //! 20-line project reproduces "corrupted coverage file" without instrumentation and a
 //! segfault in fuzzer_start_test with it), so targets are driven by this mutation-based

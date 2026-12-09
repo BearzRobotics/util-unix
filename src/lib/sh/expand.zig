@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! Word expansion: tilde, parameter, command substitution, arithmetic, field
 //! splitting, pathname expansion and quote removal.
 //!

@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 # test_sh_interactive.sh - interactive sh on a pseudo-terminal: prompts, line
 # editing (emacs and vi), history and fc, completion, signals and job control,
 # compared with dash and FreeBSD sh where they define the behaviour and with

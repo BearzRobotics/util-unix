@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 # test_sh.sh - differential tests of `sh` against dash, bash --posix, bash as
 # sh, busybox ash, yash and (subset B) FreeBSD sh. See shcmp.sh for the rules.
 # Every snippet in the first section is POSIX (shellcheck -s dash clean of

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Adapter that runs the Oils spec tests (spec/*.test.sh, Apache-2.0, fetched by
 tools/fetch-sh-corpora.sh, never committed) against our sh.
 

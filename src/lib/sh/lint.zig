@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! `sh --check`: static checks on the syntax tree of a POSIX script. Nothing
 //! is executed. The checks and their message texts are this project's own;
 //! docs/sh-diagnostics.md maps each code to the nearest ShellCheck id.

@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 # runcon: differential tests against GNU runcon 9.7 on a kernel without SELinux
 # (checked and skipped otherwise). What can be compared there is the argument
 # handling, printing the current context, and the refusal to run. A transition

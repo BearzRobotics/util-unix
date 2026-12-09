@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! who: thin wrapper over `util_unix.who`.
 //!
 //! References: POSIX.1-2024 who; GNU coreutils 9.7 "who invocation". Exit

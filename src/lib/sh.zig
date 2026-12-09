@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! `util_unix.sh`: a POSIX shell as a library (decision 0009).
 //!
 //! `Shell.init(env, options)` builds an interpreter; `runString` parses and

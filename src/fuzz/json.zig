@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Fuzz tests: JSON string output (lib/json.zig). Whatever bytes go in, the output must
 //! parse with std.json, and a string that is valid UTF-8 must come back unchanged.
 

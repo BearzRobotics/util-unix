@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 # run_all_tests.sh - Run all util-unix test scripts and summarize results
 #
 # Exits 1 if any suite failed. A suite fails if it prints a FAIL line, exits

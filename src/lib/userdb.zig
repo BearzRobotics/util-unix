@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! User and group databases: /etc/passwd and /etc/group, read directly, and
 //! for what they do not hold the name service cache daemon, if one is running
 //! (`nscd.zig`, docs/decisions/0012-accounts-from-nscd.md). No NSS module is

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Turn the report of test/test_sh_corpora.sh into docs/compatibility/sh-corpora-failures.md
 and test/sh_corpora/known-bugs.txt.
 

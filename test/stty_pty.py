@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Differential stty tests on a pseudo-terminal.
 
 Every case is a list of stty invocations run one after the other on a fresh pty

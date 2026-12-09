@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! Line editor for interactive shells: an emacs-style mode and the vi mode of
 //! POSIX.1-2024 sh "Command Line Editing (vi-mode)".
 //!

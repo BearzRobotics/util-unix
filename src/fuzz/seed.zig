@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Corpus helper. `Smith.slice` reads a 4-byte little-endian length and then that many
 //! bytes, so a corpus entry that should decode as the text "root:x:0:0" has to carry
 //! that prefix. `seed(.{ "text", "key" })` builds an entry whose first slices are the

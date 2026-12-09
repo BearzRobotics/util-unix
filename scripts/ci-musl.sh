@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Build and test on a real musl system, a throwaway Alpine container: the build
 # and the unit tests run there natively, then the behavioural suites. Alpine's
 # GNU coreutils (9.7 in 3.22) is the reference. Four commands have none here, so

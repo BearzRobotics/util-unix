@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 # --json modes of uname, id and who (decision 0007). GNU has no --json, so
 # these are not differential: the output must parse as JSON and carry the same
 # facts as the plain output. Needs python3 and the built binaries.

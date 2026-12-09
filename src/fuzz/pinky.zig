@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Fuzz tests: pinky (lib/pinky.zig) long and short formats on an arbitrary passwd text,
 //! login names and utmp data. Invariants: no crash, no leak, whole lines, and the real
 //! name always fits its buffer.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! Job control (POSIX.1-2024 sh "Job Control" and the utilities `jobs`, `fg`,
 //! `bg`, `wait`, `kill`): the job table, process groups, the foreground
 //! terminal hand-off, stopped/continued states, job specifications

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Fuzz tests: chown/chgrp (lib/ownership.zig) and the file-system layer under them
 //! (lib/fsown.zig), driven with arbitrary option vectors against a tree in
 //! std.testing.tmpDir. The owner and group are only ever null or the caller's own, so

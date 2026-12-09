@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! Minimal JSON output helpers for the `--json` modes (decision 0007).
 //!
 //! References: RFC 8259, sections 7 (strings) and 8.1 (encoding: UTF-8).

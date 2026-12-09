@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! The shell's system access that goes through `std.Io` (decision 0011; what
 //! cannot is in `sys.zig`, with the reasons in that record).
 //!

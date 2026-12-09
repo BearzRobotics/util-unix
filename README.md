@@ -99,13 +99,18 @@ See `docs/architecture.md`.
 
 Copyright (c) 2026 Dakota Keeler and the util-unix contributors.
 
-util-unix is free software: you can redistribute it and/or modify it under the
-terms of the GNU General Public License as published by the Free Software
-Foundation, either version 2 of the License, or (at your option) any later
-version (SPDX: `GPL-2.0-or-later`). It is distributed in the hope that it will
-be useful, but WITHOUT ANY WARRANTY. The full text is in `LICENSE`.
+- **The programs** are free software under the GNU General Public License,
+  version 3 or (at your option) any later version (`GPL-3.0-or-later`, text in
+  `LICENSE`).
+- **The library** (the `util_unix` module, everything `src/root.zig` imports) is under
+  `LGPL-2.1-or-later WITH Simple-Library-Usage-exception` (`LICENSE.LGPL`), so
+  a program built with it need not be under the GPL.
+- Tables derived from Unicode data carry the notice in `LICENSE.Unicode`.
+
+Each source file says which license it is under in its first line. It is
+distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY.
 
 Compatibility is checked against the GNU programs. GNU source was read to settle
-particular behaviour of a few commands (their files say so), and many help texts
-reproduce GNU's. GNU's sources are under GPL-3.0-or-later, and the licensing of
-those parts is being reviewed.
+particular behaviour of a few commands, and many help texts reproduce GNU's.
+Library code of that origin was rewritten without it (decision 0009 of
+util-core).

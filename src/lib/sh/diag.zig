@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! Structured diagnostics of the shell: stable codes (SHxxxx), kinds, the
 //! `Diagnostic` value the library hands to its host, the catalog that is the
 //! single source of the explanations (`sh --explain`, docs/sh-diagnostics.md)

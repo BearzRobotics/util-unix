@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! The addresses of the machine's network interfaces, asked of the kernel over
 //! rtnetlink(7): what getifaddrs(3) does, without libc. Linux only.
 

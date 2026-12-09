@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 """sh-gold-report.py - print the interesting records of a sh-gold results.jsonl.
 
 usage: sh-gold-report.py DIR_OR_FILE [--only bug|posix|all] [--source S] [--filter SUBSTR] [--full]

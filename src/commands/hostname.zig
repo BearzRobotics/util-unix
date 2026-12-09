@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! hostname: thin wrapper over `util_unix.hostname`.
 //!
 //! References: hostname 3.25 (Debian), whose options, messages and exit statuses

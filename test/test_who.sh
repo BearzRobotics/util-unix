@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 # who: differential tests against GNU who 9.7 on synthetic utmp files (made with
 # python3). Terminal lines that do not exist report "?" for message status and
 # idle time; "null" and "zero" exist everywhere, so those columns are real for

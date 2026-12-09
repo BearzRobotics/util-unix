@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 # yash-runner.sh - a runner for the yash `*.tst` test files, written from the
 # documented test-case format (tests/README.md of yash): each case is
 #

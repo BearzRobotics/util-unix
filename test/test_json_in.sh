@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 # test_json_in.sh - --json-in of chmod, chown and chgrp (not in GNU), and the
 # description files in data/structured (decision 0007). Needs python3.
 # a memory-limited scope of its own, so a runaway case cannot take the caller down

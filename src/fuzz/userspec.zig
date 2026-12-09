@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Fuzz tests: chown OWNER:GROUP specs (lib/userspec.zig) against arbitrary passwd and
 //! group text. Invariants: no crash, no leak; a parsed id is never the "unchanged"
 //! sentinel 2^32-1; a name that is reported was resolved in the database.

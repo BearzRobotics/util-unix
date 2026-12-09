@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! Shell pattern matching (fnmatch without FNM_PATHNAME handling, which the
 //! pathname expansion in `expand.zig` does per path segment).
 //!

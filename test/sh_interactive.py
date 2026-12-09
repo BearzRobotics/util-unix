@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Interactive tests of sh on a pseudo-terminal. Usage: sh_interactive.py SH [--bsd]
 
 Editing cases send keys and compare what the command typed (an `echo`) printed,

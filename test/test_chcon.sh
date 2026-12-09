@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 # chcon: differential tests against GNU chcon 9.7. The host kernel has no SELinux,
 # where `security.selinux` is an ordinary extended attribute that an unprivileged
 # user may set on tmpfs in a user namespace of their own; so contexts are plain

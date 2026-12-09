@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Fuzz tests: utmp files (lib/utmp.zig) and `who` selection and formatting
 //! (lib/who.zig) on arbitrary bytes taken as a utmp file. Invariants: the record
 //! decoder never crashes, text output is whole lines, JSON output always parses

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Fuzz tests: every getent database (lib/getent.zig) with arbitrary file contents and
 //! keys. The same file text is queried through every database, with and without a key,
 //! so each parser sees every kind of input. Invariants: no crash, no leak, no hang;

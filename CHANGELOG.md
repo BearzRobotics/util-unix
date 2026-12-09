@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **License:** the programs are now GPL-3.0-or-later. The library is
+  LGPL-2.1-or-later with a library usage exception.
 - **Safety fix:** `chmod -R -H --dereference --preserve-root` changed the mode
   of `/` through a symbolic link in the tree. It now refuses, as GNU does.
   0.6.0 and earlier are affected.

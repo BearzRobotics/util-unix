@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Print the CHANGELOG.md section of one version (the lines after "## VERSION" up to the
 # next "## " heading), for use as release notes.
 #

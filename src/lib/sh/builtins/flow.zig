@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
 //! : true false break continue return exit eval . and exec. Part of builtins.zig.
 
 const std = @import("std");

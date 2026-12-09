@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 # stty: differential tests against GNU stty 9.7. Terminal tests run on a
 # pseudo-terminal (test/stty_pty.py); the no-terminal cases run here.
 UTIL="stty"
