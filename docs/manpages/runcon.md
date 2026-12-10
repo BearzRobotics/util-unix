@@ -83,5 +83,5 @@ This program is free software; you can redistribute it and/or modify it under th
 
 # VERSION
 
-This manual describes util-unix 0.7.0 (see build.zig.zon).
+This manual describes util-unix 0.8.0 (see build.zig.zon).
 

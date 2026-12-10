@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0
 
 - `--json` (not in GNU) on `groups`, `getent`, `pinky` and `stty` (`-a`; `--json`
   alone implies it), `--json-in` on `chcon`. Description files in
