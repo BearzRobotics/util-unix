@@ -8,7 +8,10 @@
 //! state, with one exception: umask(2) has no query form, so `umask` reads
 //! /proc, and only where that fails sets the mask to 0 and restores it.
 //!
-//! On systems other than Linux the library builds but does not claim to work
+//! Redox has no raw system-call interface to depend on (relibc is the ABI), so
+//! there the same facts come from libc.
+//!
+//! On systems other than Linux and Redox the library builds but does not claim to work
 //! (SPEC §6.2): the ids and system names are `error.Unsupported`, and the mask
 //! is given as 022.
 //!
@@ -19,12 +22,21 @@ const builtin = @import("builtin");
 const num = @import("num.zig");
 
 const is_linux = builtin.os.tag == .linux;
+const is_redox = @import("platform.zig").is_redox;
+
+extern "c" fn getgroups(size: c_int, list: ?[*]std.c.gid_t) c_int;
 
 pub const Identity = struct { uid: u32, euid: u32, gid: u32, egid: u32 };
 
 /// `error.Unsupported` where the ids cannot be asked for: any made-up answer
 /// could be taken for a real one, and 0 would be root.
 pub fn identity() error{Unsupported}!Identity {
+    if (comptime is_redox) return .{
+        .uid = @intCast(std.c.getuid()),
+        .euid = @intCast(std.c.geteuid()),
+        .gid = @intCast(std.c.getgid()),
+        .egid = @intCast(std.c.getegid()),
+    };
     if (comptime !is_linux) return error.Unsupported;
     return .{
         .uid = std.os.linux.getuid(),
@@ -39,6 +51,17 @@ pub fn identity() error{Unsupported}!Identity {
 /// first, so any number of groups up to the kernel limit (65536) works; if the
 /// set grows between the two calls the query is repeated.
 pub fn supplementaryGroups(gpa: std.mem.Allocator) error{ OutOfMemory, Unexpected, Unsupported }![]u32 {
+    if (comptime is_redox) {
+        const count = getgroups(0, null);
+        if (count < 0) return error.Unexpected;
+        const buf = try gpa.alloc(std.c.gid_t, @intCast(count));
+        defer gpa.free(buf);
+        const n = getgroups(count, buf.ptr);
+        if (n < 0) return error.Unexpected;
+        const out = try gpa.alloc(u32, @intCast(n));
+        for (out, buf[0..@intCast(n)]) |*o, g| o.* = @intCast(g);
+        return out;
+    }
     if (comptime !is_linux) return error.Unsupported;
     while (true) {
         const count = std.os.linux.getgroups(0, null);
@@ -69,6 +92,12 @@ pub fn supplementaryGroups(gpa: std.mem.Allocator) error{ OutOfMemory, Unexpecte
 /// back: a file another thread creates in that instant gets no mask, and two
 /// such calls at once can leave it 0.
 pub fn umask() u16 {
+    if (comptime is_redox) {
+        // no query form: set and restore (see above for the caveat)
+        const old = std.c.umask(0);
+        _ = std.c.umask(old);
+        return @intCast(old & 0o7777);
+    }
     if (comptime !is_linux) return 0o022;
     if (umaskFromProc()) |mask| return mask;
     const old = std.os.linux.syscall1(.umask, 0);
@@ -112,10 +141,10 @@ test "the umask line of /proc status" {
 /// Result of uname(2). The accessors return slices into this value, so keep
 /// it where it is (do not copy it and keep an old slice).
 pub const Uname = struct {
-    raw: if (is_linux) std.os.linux.utsname else void,
+    raw: if (is_linux) std.os.linux.utsname else if (is_redox) std.c.utsname else void,
 
     fn field(u: *const Uname, comptime name: []const u8) []const u8 {
-        if (comptime !is_linux) return "unknown";
+        if (comptime !is_linux and !is_redox) return "unknown";
         return std.mem.sliceTo(&@field(u.raw, name), 0);
     }
 
@@ -136,7 +165,7 @@ pub const Uname = struct {
     }
     /// The NIS domain name ("(none)" when unset).
     pub fn domainname(u: *const Uname) []const u8 {
-        if (comptime !is_linux) return "(none)";
+        if (comptime !is_linux and !is_redox) return "(none)";
         return u.field("domainname");
     }
 };
@@ -144,6 +173,11 @@ pub const Uname = struct {
 /// `error.Unexpected` when the system call fails (a sandbox may forbid it),
 /// `error.Unsupported` where there is no way to ask.
 pub fn uname() error{ Unexpected, Unsupported }!Uname {
+    if (comptime is_redox) {
+        var u: Uname = .{ .raw = undefined };
+        if (std.c.uname(&u.raw) != 0) return error.Unexpected;
+        return u;
+    }
     if (comptime !is_linux) return error.Unsupported;
     var u: Uname = .{ .raw = undefined };
     if (std.os.linux.errno(std.os.linux.uname(&u.raw)) != .SUCCESS) return error.Unexpected;
@@ -151,6 +185,16 @@ pub fn uname() error{ Unexpected, Unsupported }!Uname {
 }
 
 test "identity, groups, umask and uname answer without failing" {
+    if (is_redox) {
+        const id = try identity();
+        try std.testing.expectEqual(@as(u32, @intCast(std.c.getuid())), id.uid);
+        const groups = try supplementaryGroups(std.testing.allocator);
+        defer std.testing.allocator.free(groups);
+        try std.testing.expect(umask() <= 0o777);
+        const u = try uname();
+        try std.testing.expectEqualStrings("Redox", u.sysname());
+        return;
+    }
     if (!is_linux) return error.SkipZigTest;
     const id = try identity();
     // the test runs with no set-id bit: the ids are the process's own, twice

@@ -16,6 +16,8 @@
 //!                      what to install (default: all)
 //!   -Dman=bool         install the manual pages (default: on)
 //!   -Dstrip=bool       strip debug info (default: on unless -Doptimize=Debug)
+//!   -Dlibc=file        zig libc file for the target, for cross-compiling to targets that
+//!                      need libc (e.g. x86_64-redox); not applied to the build runner
 //!
 //! Outputs (zig-out/bin; manual pages in zig-out/share/man/man1 as NAME.1.md, which
 //! dkman and dkde-help read):
@@ -46,6 +48,7 @@ pub fn build(b: *std.Build) void {
     const strip = b.option(bool, "strip", "Strip debug info from command executables (default: on unless Debug)") orelse (optimize != .debug);
     const mode = b.option(Mode, "mode", "What to build: standalone (one binary per command), multicall (util-unix only) or all (default)") orelse .all;
     const install_man = b.option(bool, "man", "Install the manual pages as share/man/man1/NAME.1.md (default: on)") orelse true;
+    const libc_file: ?std.Build.LazyPath = if (b.option([]const u8, "libc", "Zig libc installation file for the target (cross-compiling to libc-only targets such as redox)")) |f| .{ .cwd_relative = f } else null;
     const selected = selectCommands(b);
 
     // The reusable library. Exported to dependents as "util_unix".
@@ -78,6 +81,7 @@ pub fn build(b: *std.Build) void {
             }),
         });
         exe.root_module.addOptions("build_options", opts);
+        exe.setLibCFile(libc_file);
         b.installArtifact(exe);
     };
 
@@ -97,6 +101,7 @@ pub fn build(b: *std.Build) void {
             }),
         });
         exe.root_module.addOptions("build_options", opts);
+        exe.setLibCFile(libc_file);
         b.installArtifact(exe);
     }
 
@@ -130,6 +135,7 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
     }) });
+    lib_unit.setLibCFile(libc_file);
     test_step.dependOn(&runUnitTest(b, lib_unit, target).step);
 
     const cli_unit = b.addTest(.{ .root_module = b.createModule(.{
@@ -141,6 +147,7 @@ pub fn build(b: *std.Build) void {
             .{ .name = "build_options", .module = version_opts.createModule() },
         },
     }) });
+    cli_unit.setLibCFile(libc_file);
     test_step.dependOn(&runUnitTest(b, cli_unit, target).step);
 
     // Fuzz tests (src/fuzz/, decision 0010): ordinary tests driven by our own mutation
@@ -157,6 +164,7 @@ pub fn build(b: *std.Build) void {
                 .imports = &.{.{ .name = "util_unix", .module = lib_mod }},
             }),
         });
+        fuzz_t.setLibCFile(libc_file);
         test_step.dependOn(&runUnitTest(b, fuzz_t, target).step);
         const campaign = b.addRunArtifact(fuzz_t);
         campaign.has_side_effects = true; // never cached: every campaign really runs

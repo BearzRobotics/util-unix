@@ -37,9 +37,57 @@ pub const Group = struct {
 /// What glibc skips before a line, a numeric field and a group member.
 const blanks = " \t\r\x0b\x0c";
 
+/// Redox keeps the databases in the redox_users format: ';' separates the
+/// fields, and a passwd line has no password field (`name;uid;gid;gecos;home;shell`;
+/// the passwords are in /etc/shadow). A group line is `name;x;gid;members`.
+const is_redox = @import("platform.zig").is_redox;
+
+/// Parse one passwd line in the redox_users format.
+pub fn parsePasswdRedox(text: []const u8) ?Passwd {
+    const line = std.mem.trimStart(u8, text, blanks);
+    if (line.len == 0 or line[0] == '#') return null;
+    var it = std.mem.splitScalar(u8, line, ';');
+    const name = it.next() orelse return null;
+    const uid = parseId(it.next() orelse return null) orelse return null;
+    const gid = parseId(it.next() orelse return null) orelse return null;
+    const gecos = it.next() orelse "";
+    const dir = it.next() orelse "";
+    const shell = it.next() orelse "";
+    if (name.len == 0) return null;
+    return .{ .name = name, .passwd = "x", .uid = uid, .gid = gid, .gecos = gecos, .dir = dir, .shell = shell };
+}
+
+/// Parse one group line in the redox_users format.
+pub fn parseGroupRedox(text: []const u8) ?Group {
+    const line = std.mem.trimStart(u8, text, blanks);
+    if (line.len == 0 or line[0] == '#') return null;
+    var it = std.mem.splitScalar(u8, line, ';');
+    const name = it.next() orelse return null;
+    const pw = it.next() orelse return null;
+    const gid = parseId(it.next() orelse return null) orelse return null;
+    const members = it.next() orelse "";
+    if (name.len == 0) return null;
+    return .{ .name = name, .passwd = pw, .gid = gid, .members = members };
+}
+
+test "the redox_users formats" {
+    const u = parsePasswdRedox("user;1000;1000;User Name;/home/user;/usr/bin/ion").?;
+    try std.testing.expectEqualStrings("user", u.name);
+    try std.testing.expectEqual(@as(u32, 1000), u.uid);
+    try std.testing.expectEqualStrings("/home/user", u.dir);
+    try std.testing.expectEqualStrings("/usr/bin/ion", u.shell);
+    const g = parseGroupRedox("sudo;x;1;user,root").?;
+    try std.testing.expectEqualStrings("sudo", g.name);
+    try std.testing.expectEqual(@as(u32, 1), g.gid);
+    try std.testing.expectEqualStrings("user,root", g.members);
+    try std.testing.expect(parsePasswdRedox("# c") == null);
+    try std.testing.expect(parseGroupRedox("bad;x;nan;") == null);
+}
+
 /// Parse one passwd(5) line. Null for comments, blank and malformed lines. As
 /// for glibc, the fields after the group id may be left out.
 pub fn parsePasswd(text: []const u8) ?Passwd {
+    if (comptime is_redox) return parsePasswdRedox(text);
     const line = std.mem.trimStart(u8, text, blanks);
     if (line.len == 0 or line[0] == '#') return null;
     var it = std.mem.splitScalar(u8, line, ':');
@@ -56,6 +104,7 @@ pub fn parsePasswd(text: []const u8) ?Passwd {
 
 /// Parse one group(5) line.
 pub fn parseGroup(text: []const u8) ?Group {
+    if (comptime is_redox) return parseGroupRedox(text);
     const line = std.mem.trimStart(u8, text, blanks);
     if (line.len == 0 or line[0] == '#') return null;
     var it = std.mem.splitScalar(u8, line, ':');

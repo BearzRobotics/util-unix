@@ -18,7 +18,7 @@ const enabled = options.commands;
 // Release builds drop the stack-trace machinery (about 6 KB per binary) and
 // keep the panic message; Debug builds keep the full std behaviour.
 pub const std_options: std.Options = .{
-    .enable_segfault_handler = builtin.mode == .debug,
+    .enable_segfault_handler = builtin.mode == .debug and std.debug.have_segfault_handling_support,
     .signal_stack_size = if (builtin.mode == .debug) 1 << 18 else null,
     .allow_stack_tracing = builtin.mode == .debug,
 };
