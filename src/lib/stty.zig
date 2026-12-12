@@ -27,10 +27,22 @@ const builtin = @import("builtin");
 const Io = std.Io;
 const linux = std.os.linux;
 
-pub const supported = builtin.os.tag == .linux and switch (builtin.cpu.arch) {
+const is_redox = @import("platform.zig").is_redox;
+
+pub const supported = is_redox or (builtin.os.tag == .linux and switch (builtin.cpu.arch) {
     .x86, .x86_64, .arm, .armeb, .aarch64, .aarch64_be, .riscv32, .riscv64, .s390x, .loongarch64 => true,
     else => false,
-};
+});
+
+/// Redox: relibc's `struct termios` (flags and 32 control characters; the
+/// kernel keeps no line speed), reached through tcgetattr/tcsetattr and ioctl
+/// with the Linux request numbers.
+const RedoxTermios = extern struct { iflag: u32, oflag: u32, cflag: u32, lflag: u32, cc: [32]u8 };
+extern "c" fn tcgetattr(fd: c_int, t: *RedoxTermios) c_int;
+extern "c" fn tcsetattr(fd: c_int, when: c_int, t: *const RedoxTermios) c_int;
+const libc_ioctl = struct {
+    extern "c" fn ioctl(fd: c_int, request: c_ulong, arg: usize) c_int;
+}.ioctl;
 
 // ---------------------------------------------------------------------------
 // Kernel structures and ioctl numbers (asm-generic).
@@ -68,6 +80,18 @@ const TIOCSWINSZ = 0x5414;
 
 pub const IoctlError = error{ NotATerminal, Unexpected, Unsupported, AccessDenied, InvalidArgument, NoDevice, InputOutput };
 
+fn mapCErrno() IoctlError {
+    // errno numbers are the Linux ones on Redox
+    return switch (std.c._errno().*) {
+        25 => error.NotATerminal,
+        13, 1 => error.AccessDenied,
+        22 => error.InvalidArgument,
+        6, 19 => error.NoDevice,
+        5 => error.InputOutput,
+        else => error.Unexpected,
+    };
+}
+
 fn mapErrno(e: linux.E) IoctlError {
     return switch (e) {
         .NOTTY => error.NotATerminal,
@@ -81,9 +105,155 @@ fn mapErrno(e: linux.E) IoctlError {
 
 fn ioctl(fd: i32, request: u32, arg: usize) IoctlError!void {
     if (comptime !supported) return error.Unsupported;
+    if (comptime is_redox) {
+        if (libc_ioctl(fd, @intCast(request), arg) < 0) return mapCErrno();
+        return;
+    }
     const rc = linux.ioctl(fd, request, arg);
     const e = linux.errno(rc);
     if (e != .SUCCESS) return mapErrno(e);
+}
+
+// ---------------------------------------------------------------------------
+// Redox. relibc's termios has BSD-style flag values and control-character
+// positions (relibc src/header/termios), unlike the Linux layout the rest of
+// this file uses. These tables translate between the two; a setting Redox has
+// no bit for (IUCLC, IMAXBEL, IUTF8, XCASE, ECHOCTL, ECHOPRT, ECHOKE, FLUSHO,
+// EXTPROC, CRTSCTS, CMSPAR, the output delays) reads as off and is dropped on write.
+
+const FlagPair = struct { linux: u32, redox: u32 };
+
+const redox_iflags = [_]FlagPair{
+    .{ .linux = IGNBRK, .redox = 0o1 },    .{ .linux = BRKINT, .redox = 0o2 },
+    .{ .linux = IGNPAR, .redox = 0o4 },    .{ .linux = PARMRK, .redox = 0o10 },
+    .{ .linux = INPCK, .redox = 0o20 },    .{ .linux = ISTRIP, .redox = 0o40 },
+    .{ .linux = INLCR, .redox = 0o100 },   .{ .linux = IGNCR, .redox = 0o200 },
+    .{ .linux = ICRNL, .redox = 0o400 },   .{ .linux = IXON, .redox = 0o1000 },
+    .{ .linux = IXOFF, .redox = 0o2000 },  .{ .linux = IXANY, .redox = 0o4000 },
+};
+const redox_oflags = [_]FlagPair{
+    .{ .linux = OPOST, .redox = 0o1 },   .{ .linux = ONLCR, .redox = 0o2 },
+    .{ .linux = OLCUC, .redox = 0o4 },   .{ .linux = OCRNL, .redox = 0o10 },
+    .{ .linux = ONOCR, .redox = 0o20 },  .{ .linux = ONLRET, .redox = 0o40 },
+    .{ .linux = OFILL, .redox = 0o100 }, .{ .linux = OFDEL, .redox = 0o200 },
+};
+const redox_cflags = [_]FlagPair{
+    .{ .linux = CSTOPB, .redox = 0o2000 },  .{ .linux = CREAD, .redox = 0o4000 },
+    .{ .linux = PARENB, .redox = 0o10000 }, .{ .linux = PARODD, .redox = 0o20000 },
+    .{ .linux = HUPCL, .redox = 0o40000 },  .{ .linux = CLOCAL, .redox = 0o100000 },
+};
+const redox_lflags = [_]FlagPair{
+    .{ .linux = ISIG, .redox = 0x80 },         .{ .linux = ICANON, .redox = 0x100 },
+    .{ .linux = ECHO, .redox = 0x8 },          .{ .linux = ECHOE, .redox = 0x2 },
+    .{ .linux = ECHOK, .redox = 0x4 },         .{ .linux = ECHONL, .redox = 0x10 },
+    .{ .linux = NOFLSH, .redox = 0x80000000 }, .{ .linux = TOSTOP, .redox = 0x400000 },
+    .{ .linux = IEXTEN, .redox = 0x400 },
+};
+/// Linux control-character index and Redox's.
+const redox_cc = [_]struct { linux: u8, redox: u8 }{
+    .{ .linux = VINTR, .redox = 8 },     .{ .linux = VQUIT, .redox = 9 },
+    .{ .linux = VERASE, .redox = 3 },    .{ .linux = VKILL, .redox = 5 },
+    .{ .linux = VEOF, .redox = 0 },      .{ .linux = VEOL, .redox = 1 },
+    .{ .linux = VEOL2, .redox = 2 },     .{ .linux = VSWTC, .redox = 7 },
+    .{ .linux = VSTART, .redox = 12 },   .{ .linux = VSTOP, .redox = 13 },
+    .{ .linux = VSUSP, .redox = 10 },    .{ .linux = VREPRINT, .redox = 6 },
+    .{ .linux = VWERASE, .redox = 4 },   .{ .linux = VLNEXT, .redox = 14 },
+    .{ .linux = VDISCARD, .redox = 15 }, .{ .linux = VMIN, .redox = 16 },
+    .{ .linux = VTIME, .redox = 17 },
+};
+/// Redox keeps the character size and the line-speed code in `c_cflag`
+/// (CSIZE 0o1400, speed 0o37; B57600 and up follow B38400 directly).
+const redox_csize = [_]FlagPair{ .{ .linux = CS5, .redox = 0 }, .{ .linux = CS6, .redox = 0o400 }, .{ .linux = CS7, .redox = 0o1000 }, .{ .linux = CS8, .redox = 0o1400 } };
+
+fn toRedoxFlags(comptime table: []const FlagPair, linux_flags: u32) u32 {
+    var out: u32 = 0;
+    inline for (table) |p| if (linux_flags & p.linux != 0) {
+        out |= p.redox;
+    };
+    return out;
+}
+
+fn fromRedoxFlags(comptime table: []const FlagPair, redox_flags: u32) u32 {
+    var out: u32 = 0;
+    inline for (table) |p| if (redox_flags & p.redox != 0) {
+        out |= p.linux;
+    };
+    return out;
+}
+
+/// Linux speed code (CBAUD field) to Redox's, null where Redox has none.
+fn redoxSpeed(linux_code: u32) ?u32 {
+    if (linux_code <= 0o17) return linux_code;
+    if (linux_code >= 0o10001 and linux_code <= 0o10017) return linux_code - 0o10000 + 0o17;
+    return null;
+}
+
+fn linuxSpeed(redox_code: u32) u32 {
+    if (redox_code <= 0o17) return redox_code;
+    return redox_code - 0o17 + 0o10000;
+}
+
+fn fromRedoxTermios(r: RedoxTermios) Termios {
+    var t: Termios = .{
+        .iflag = fromRedoxFlags(&redox_iflags, r.iflag),
+        .oflag = fromRedoxFlags(&redox_oflags, r.oflag),
+        .cflag = fromRedoxFlags(&redox_cflags, r.cflag) | linuxSpeed(r.cflag & 0o37),
+        .lflag = fromRedoxFlags(&redox_lflags, r.lflag),
+    };
+    inline for (redox_csize) |p| if (r.cflag & 0o1400 == p.redox) {
+        t.cflag |= p.linux;
+    };
+    for (redox_cc) |m| t.cc[m.linux] = r.cc[m.redox];
+    return t;
+}
+
+fn knownBits(comptime table: []const FlagPair) u32 {
+    var m: u32 = 0;
+    for (table) |p| m |= p.redox;
+    return m;
+}
+
+/// `base` supplies what the Linux layout cannot say: bits and control
+/// characters not translated here are kept as the terminal has them.
+fn toRedoxTermios(t: Termios, base: RedoxTermios) RedoxTermios {
+    var r = base;
+    r.iflag = (base.iflag & ~comptime knownBits(&redox_iflags)) | toRedoxFlags(&redox_iflags, t.iflag);
+    r.oflag = (base.oflag & ~comptime knownBits(&redox_oflags)) | toRedoxFlags(&redox_oflags, t.oflag);
+    r.lflag = (base.lflag & ~comptime knownBits(&redox_lflags)) | toRedoxFlags(&redox_lflags, t.lflag);
+    var c = (base.cflag & ~(comptime knownBits(&redox_cflags) | 0o1400 | 0o37)) | toRedoxFlags(&redox_cflags, t.cflag);
+    inline for (redox_csize) |p| if (t.cflag & CSIZE == p.linux) {
+        c |= p.redox;
+    };
+    c |= redoxSpeed(t.cflag & CBAUD) orelse (base.cflag & 0o37);
+    r.cflag = c;
+    for (redox_cc) |m| r.cc[m.redox] = t.cc[m.linux];
+    return r;
+}
+
+test "the Redox termios translation round-trips the settings both layouts have" {
+    var t: Termios = .{};
+    t.iflag = ICRNL | IXON | BRKINT;
+    t.oflag = OPOST | ONLCR;
+    t.cflag = CS8 | CREAD | HUPCL | CLOCAL | 0o15; // B9600
+    t.lflag = ISIG | ICANON | ECHO | ECHOE | IEXTEN;
+    t.cc[VINTR] = 3;
+    t.cc[VEOF] = 4;
+    t.cc[VMIN] = 1;
+    const base: RedoxTermios = std.mem.zeroes(RedoxTermios);
+    const r = toRedoxTermios(t, base);
+    try std.testing.expectEqual(@as(u8, 3), r.cc[8]); // Redox VINTR
+    try std.testing.expectEqual(@as(u8, 4), r.cc[0]); // Redox VEOF
+    try std.testing.expectEqual(@as(u32, 0o1400 | 0o4000 | 0o40000 | 0o100000 | 0o15), r.cflag);
+    const back = fromRedoxTermios(r);
+    try std.testing.expectEqual(t.iflag, back.iflag);
+    try std.testing.expectEqual(t.oflag, back.oflag);
+    try std.testing.expectEqual(t.cflag, back.cflag);
+    try std.testing.expectEqual(t.lflag, back.lflag);
+    try std.testing.expectEqualSlices(u8, &t.cc, &back.cc);
+    // a rate above 38400 survives the shifted codes
+    t.cflag = CS8 | 0o10002; // B115200
+    try std.testing.expectEqual(@as(u32, 0o21), toRedoxTermios(t, base).cflag & 0o37);
+    try std.testing.expectEqual(@as(u32, 0o10002), fromRedoxTermios(toRedoxTermios(t, base)).cflag & CBAUD);
 }
 
 /// The terminal's settings. As glibc's tcgetattr does, the input-speed bits
@@ -91,6 +261,14 @@ fn ioctl(fd: i32, request: u32, arg: usize) IoctlError!void {
 /// the output speed"), they are set to the output speed's code. That is what
 /// `-g` prints and what separate input and output speeds are built on.
 pub fn getTermios(fd: i32) IoctlError!Termios {
+    if (comptime is_redox) {
+        var r: RedoxTermios = undefined;
+        if (tcgetattr(fd, &r) != 0) return mapCErrno();
+        var t = fromRedoxTermios(r);
+        // the input speed is the output speed
+        t.cflag |= (t.cflag & CBAUD) << IBSHIFT;
+        return t;
+    }
     var t: Termios = .{};
     try ioctl(fd, TCGETS, @intFromPtr(&t));
     // The classic call does not say what rate BOTHER stands for.
@@ -105,6 +283,20 @@ pub fn getTermios(fd: i32) IoctlError!Termios {
 pub const SetWhen = enum { now, drain, flush };
 
 pub fn setTermios(fd: i32, t: *const Termios, when: SetWhen) IoctlError!void {
+    if (comptime is_redox) {
+        // start from what the terminal has, so the control characters this
+        // library does not model (past `nccs`) are kept
+        var r: RedoxTermios = undefined;
+        if (tcgetattr(fd, &r) != 0) return mapCErrno();
+        r = toRedoxTermios(t.*, r);
+        const act: c_int = switch (when) {
+            .now => 0,
+            .drain => 1,
+            .flush => 2,
+        };
+        if (tcsetattr(fd, act, &r) != 0) return mapCErrno();
+        return;
+    }
     const other = otherSpeed(t.*);
     const req: u32 = switch (when) {
         .now => if (other) TCSETS2 else TCSETS,
