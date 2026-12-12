@@ -197,6 +197,7 @@ pub const OpenFlags = struct {
 
 /// open(2). `read` and `write` select O_RDONLY, O_WRONLY or O_RDWR.
 pub fn open(path: []const u8, f: OpenFlags, mode: u32) Error!i32 {
+    if (comptime is_redox) return rx.open(path, f, mode);
     if (comptime !is_linux) return nosys();
     var cp: CPath = .{};
     const p = try cp.init(path);
@@ -218,12 +219,14 @@ pub fn open(path: []const u8, f: OpenFlags, mode: u32) Error!i32 {
 }
 
 pub fn close(fd: i32) void {
+    if (comptime is_redox) return rx.close(fd);
     if (comptime !is_linux) return;
     _ = linux.close(fd);
 }
 
 /// read(2); `error.Sys` with errno E_INTR when a signal interrupts it.
 pub fn read(fd: i32, buf: []u8) Error!usize {
+    if (comptime is_redox) return rx.read(fd, buf);
     if (comptime !is_linux) return nosys();
     return check(linux.read(fd, buf.ptr, buf.len));
 }
@@ -255,6 +258,7 @@ pub fn readToEnd(gpa: std.mem.Allocator, fd: i32, out: *std.ArrayList(u8), max: 
 
 /// Write all of `bytes`, retrying on EINTR and short writes.
 pub fn writeAll(fd: i32, bytes: []const u8) Error!void {
+    if (comptime is_redox) return rx.writeAll(fd, bytes);
     if (comptime !is_linux) return nosys();
     var off: usize = 0;
     while (off < bytes.len) {
@@ -265,12 +269,14 @@ pub fn writeAll(fd: i32, bytes: []const u8) Error!void {
 }
 
 pub fn dup(fd: i32) Error!i32 {
+    if (comptime is_redox) return rx.dup(fd);
     if (comptime !is_linux) return nosys();
     return @intCast(try check(linux.dup(fd)));
 }
 
 /// dup2(2); returns `new`. `old == new` only checks that `old` is open.
 pub fn dup2(old: i32, new: i32) Error!i32 {
+    if (comptime is_redox) return rx.dup2(old, new);
     if (comptime !is_linux) return nosys();
     while (true) {
         const r = linux.dup2(old, new);
@@ -281,6 +287,7 @@ pub fn dup2(old: i32, new: i32) Error!i32 {
 
 /// Duplicate `fd` onto the lowest free descriptor >= `min`, close-on-exec.
 pub fn dupAbove(fd: i32, min: i32) Error!i32 {
+    if (comptime is_redox) return rx.dupAbove(fd, min);
     if (comptime !is_linux) return nosys();
     const F_DUPFD_CLOEXEC = 1030;
     return @intCast(try check(linux.fcntl(fd, F_DUPFD_CLOEXEC, @intCast(min))));
@@ -288,6 +295,7 @@ pub fn dupAbove(fd: i32, min: i32) Error!i32 {
 
 /// Clear O_NONBLOCK; false if that could not be done or it was not set.
 pub fn setBlocking(fd: i32) bool {
+    if (comptime is_redox) return rx.setBlocking(fd);
     if (comptime !is_linux) return false;
     const flags = linux.fcntl(fd, linux.F.GETFL, 0);
     if (linux.errno(flags) != .SUCCESS) return false;
@@ -297,11 +305,13 @@ pub fn setBlocking(fd: i32) bool {
 }
 
 pub fn setCloexec(fd: i32, on: bool) void {
+    if (comptime is_redox) return rx.setCloexec(fd, on);
     if (comptime !is_linux) return;
     _ = linux.fcntl(fd, linux.F.SETFD, if (on) linux.FD_CLOEXEC else 0);
 }
 
 pub fn fdIsOpen(fd: i32) bool {
+    if (comptime is_redox) return rx.fdIsOpen(fd);
     if (comptime !is_linux) return false;
     return linux.errno(linux.fcntl(fd, linux.F.GETFD, 0)) == .SUCCESS;
 }
@@ -309,6 +319,7 @@ pub fn fdIsOpen(fd: i32) bool {
 /// pipe2(O_CLOEXEC): { read end, write end }. Neither end is descriptor 0, 1
 /// or 2, even when one of those is closed: callers move the ends onto them.
 pub fn pipe() Error![2]i32 {
+    if (comptime is_redox) return rx.pipe();
     if (comptime !is_linux) return nosys();
     var fds: [2]i32 = undefined;
     _ = try check(linux.pipe2(&fds, .{ .CLOEXEC = true }));
@@ -325,6 +336,7 @@ pub fn pipe() Error![2]i32 {
 /// An anonymous in-memory file (memfd_create) holding `bytes`, positioned at
 /// 0 and not close-on-exec; used for here-documents of any size.
 pub fn memfileWith(bytes: []const u8) Error!i32 {
+    if (comptime is_redox) return rx.memfileWith(bytes);
     if (comptime !is_linux) return nosys();
     const fd: i32 = @intCast(try check(linux.memfd_create("sh-heredoc", 0)));
     errdefer close(fd);
@@ -335,24 +347,29 @@ pub fn memfileWith(bytes: []const u8) Error!i32 {
 
 /// fork(2): 0 in the child, the child's pid in the parent.
 pub fn fork() Error!i32 {
+    if (comptime is_redox) return rx.fork();
     if (comptime !is_linux) return nosys();
     return @intCast(try check(linux.fork()));
 }
 
 pub fn exit(status: u8) noreturn {
+    if (comptime is_redox) std.c._exit(status);
     if (comptime is_linux) linux.exit_group(status);
     std.process.exit(status);
 }
 
 pub fn getpid() i32 {
+    if (comptime is_redox) return std.c.getpid();
     return if (comptime is_linux) @intCast(linux.getpid()) else 0;
 }
 
 pub fn geteuid() u32 {
+    if (comptime is_redox) return std.c.geteuid();
     return if (comptime is_linux) linux.geteuid() else 0;
 }
 
 pub fn getegid() u32 {
+    if (comptime is_redox) return std.c.getegid();
     return if (comptime is_linux) linux.getegid() else 0;
 }
 
@@ -360,6 +377,7 @@ pub fn getegid() u32 {
 /// process has rights that whoever started it, and set its environment, may
 /// not have.
 pub fn idsDiffer() bool {
+    if (comptime is_redox) return std.c.getuid() != std.c.geteuid() or std.c.getgid() != std.c.getegid();
     if (comptime !is_linux) return false;
     return linux.getuid() != linux.geteuid() or linux.getgid() != linux.getegid();
 }
@@ -368,6 +386,7 @@ pub fn idsDiffer() bool {
 /// too. Does nothing when they do not differ. On an error the process may
 /// still hold the other ids, so the caller must not go on.
 pub fn dropPrivileges() Error!void {
+    if (comptime is_redox) return rx.dropPrivileges();
     if (comptime !is_linux) return;
     if (!idsDiffer()) return;
     const uid = linux.getuid();
@@ -378,6 +397,7 @@ pub fn dropPrivileges() Error!void {
 }
 
 pub fn getppid() i32 {
+    if (comptime is_redox) return std.c.getppid();
     return if (comptime is_linux) @intCast(linux.getppid()) else 0;
 }
 
@@ -385,6 +405,7 @@ pub fn getppid() i32 {
 /// (errno in `errno()`); `gpa` is used for the NUL-terminated copies (the
 /// caller is a forked child that never frees them).
 pub fn execve(gpa: std.mem.Allocator, path: []const u8, argv: []const []const u8, envp: []const []const u8) Error!void {
+    if (comptime is_redox) return rx.execve(gpa, path, argv, envp);
     if (comptime !is_linux) return nosys();
     const oom = struct {
         fn f() Error {
@@ -408,6 +429,7 @@ pub const WaitResult = struct { pid: i32, status: u32 };
 /// child has changed state. EINTR is reported (errno E_INTR) so the shell can
 /// run traps.
 pub fn waitpid(pid: i32, nohang: bool) Error!WaitResult {
+    if (comptime is_redox) return rx.waitpidFlags(pid, if (nohang) 1 else 0);
     if (comptime !is_linux) return nosys();
     var st: i32 = 0;
     const r = try check(linux.wait4(pid, &st, if (nohang) linux.W.NOHANG else 0, null));
@@ -416,6 +438,11 @@ pub fn waitpid(pid: i32, nohang: bool) Error!WaitResult {
 
 /// Decode a wait status the way a shell reports it: exit code, or 128+signal.
 pub fn statusCode(status: u32) u8 {
+    if (comptime is_redox) {
+        if (status & 0x7f == 0) return @intCast((status >> 8) & 0xff);
+        if (status & 0x7f != 0x7f) return @intCast(128 + (status & 0x7f));
+        return 1;
+    }
     if (comptime !is_linux) return 1;
     if (linux.W.IFEXITED(status)) return linux.W.EXITSTATUS(status);
     if (linux.W.IFSIGNALED(status)) return @intCast(128 + (status & 0x7f));
@@ -424,18 +451,24 @@ pub fn statusCode(status: u32) u8 {
 
 /// The terminating signal of a wait status, or 0.
 pub fn statusSignal(status: u32) u8 {
+    if (comptime is_redox) {
+        const sg = status & 0x7f;
+        return if (sg != 0 and sg != 0x7f) @intCast(sg) else 0;
+    }
     if (comptime !is_linux) return 0;
     if (linux.W.IFSIGNALED(status)) return @intCast(status & 0x7f);
     return 0;
 }
 
 pub fn kill(pid: i32, sig: u8) Error!void {
+    if (comptime is_redox) return rx.kill(pid, sig);
     if (comptime !is_linux) return nosys();
     _ = try check(linux.kill(pid, @fromBackingInt(@intCast(sig))));
 }
 
 /// flock(2) LOCK_EX: wait for the file's exclusive lock; closing releases it.
 pub fn lockExclusive(fd: i32) Error!void {
+    if (comptime is_redox) return rx.lockExclusive(fd);
     if (comptime !is_linux) return nosys();
     while (true) {
         const r = linux.flock(fd, 2);
@@ -446,11 +479,13 @@ pub fn lockExclusive(fd: i32) Error!void {
 }
 
 pub fn fsync(fd: i32) Error!void {
+    if (comptime is_redox) return rx.fsync(fd);
     if (comptime !is_linux) return nosys();
     _ = try check(linux.fsync(fd));
 }
 
 pub fn fchown(fd: i32, uid: u32, gid: u32) Error!void {
+    if (comptime is_redox) return rx.fchown(fd, uid, gid);
     if (comptime !is_linux) return nosys();
     _ = try check(linux.fchown(fd, uid, gid));
 }
@@ -471,6 +506,7 @@ pub const FileInfo = struct {
 
 /// statx(2). `follow` false is lstat.
 pub fn stat(path: []const u8, follow: bool) Error!FileInfo {
+    if (comptime is_redox) return rx.stat(path, follow);
     if (comptime !is_linux) return nosys();
     var cp: CPath = .{};
     const p = try cp.init(path);
@@ -480,6 +516,7 @@ pub fn stat(path: []const u8, follow: bool) Error!FileInfo {
 }
 
 pub fn fstat(fd: i32) Error!FileInfo {
+    if (comptime is_redox) return rx.fstat(fd);
     if (comptime !is_linux) return nosys();
     var sx: linux.Statx = undefined;
     _ = try check(linux.statx(fd, "", linux.AT.EMPTY_PATH, linux.STATX.BASIC_STATS, &sx));
@@ -512,6 +549,7 @@ fn infoOf(sx: *const linux.Statx) FileInfo {
 
 /// Names in directory `path` (without "." and ".."), each owned by `gpa`.
 pub fn listDir(gpa: std.mem.Allocator, path: []const u8, out: *std.ArrayList([]u8)) (Error || error{OutOfMemory})!void {
+    if (comptime is_redox) return rx.listDir(gpa, path, out);
     if (comptime !is_linux) return nosys();
     const fd = try open(if (path.len == 0) "." else path, .{ .directory = true, .cloexec = true }, 0);
     defer close(fd);
@@ -534,6 +572,7 @@ pub fn listDir(gpa: std.mem.Allocator, path: []const u8, out: *std.ArrayList([]u
 
 /// Set the umask and return the previous one.
 pub fn umaskSet(mask: u32) u32 {
+    if (comptime is_redox) return @intCast(std.c.umask(mask));
     if (comptime !is_linux) return 0o22;
     return @intCast(linux.syscall1(.umask, mask));
 }
@@ -550,6 +589,7 @@ pub const Times = struct { user: u64, system: u64, child_user: u64, child_system
 /// Process and child CPU times in microseconds (getrusage).
 pub fn cpuTimes() Times {
     var t: Times = .{ .user = 0, .system = 0, .child_user = 0, .child_system = 0 };
+    if (comptime is_redox) return rx.cpuTimes();
     if (comptime !is_linux) return t;
     var ru: linux.rusage = undefined;
     if (linux.errno(linux.getrusage(0, &ru)) == .SUCCESS) {
@@ -568,6 +608,7 @@ pub const infinity: u64 = std.math.maxInt(u64);
 
 /// Resource numbers as in <sys/resource.h> on Linux.
 pub fn getrlimit(resource: u32) Error!Rlimit {
+    if (comptime is_redox) return rx.getrlimit(resource);
     if (comptime !is_linux) return nosys();
     var rl: linux.rlimit = undefined;
     _ = try check(linux.getrlimit(@fromBackingInt(@intCast(resource)), &rl));
@@ -575,6 +616,7 @@ pub fn getrlimit(resource: u32) Error!Rlimit {
 }
 
 pub fn setrlimit(resource: u32, l: Rlimit) Error!void {
+    if (comptime is_redox) return rx.setrlimit(resource, l);
     if (comptime !is_linux) return nosys();
     const rl: linux.rlimit = .{ .cur = l.soft, .max = l.hard };
     _ = try check(linux.setrlimit(@fromBackingInt(@intCast(resource)), &rl));
@@ -603,6 +645,7 @@ pub const SignalAction = enum { default, ignore, catch_flag };
 /// safe). SIGKILL and SIGSTOP are refused. No SA_RESTART, so blocking calls
 /// return EINTR and the shell can run the trap promptly.
 pub fn setSignal(sig: u8, action: SignalAction) bool {
+    if (comptime is_redox) return rx.setSignal(sig, action);
     if (comptime !is_linux) return false;
     if (sig == 0 or sig >= nsig or sig == 9 or sig == 19) return false;
     const act: linux.Sigaction = .{
@@ -619,6 +662,7 @@ pub fn setSignal(sig: u8, action: SignalAction) bool {
 
 /// The current disposition of `sig` (default when unknown).
 pub fn getSignal(sig: u8) SignalAction {
+    if (comptime is_redox) return rx.getSignal(sig);
     if (comptime !is_linux) return .default;
     if (sig == 0 or sig >= nsig or sig == 9 or sig == 19) return .default;
     var old: linux.Sigaction = undefined;
@@ -629,10 +673,11 @@ pub fn getSignal(sig: u8) SignalAction {
     return .catch_flag;
 }
 
-pub const SignalMask = if (is_linux) linux.sigset_t else void;
+pub const SignalMask = if (is_linux) linux.sigset_t else if (is_redox) std.c.sigset_t else void;
 
 /// Hold every signal back, returning what was held back before.
 pub fn blockSignals() SignalMask {
+    if (comptime is_redox) return rx.blockSignals();
     if (comptime !is_linux) return {};
     var all = linux.sigfillset();
     var before: linux.sigset_t = undefined;
@@ -641,6 +686,7 @@ pub fn blockSignals() SignalMask {
 }
 
 pub fn restoreMask(mask: SignalMask) void {
+    if (comptime is_redox) return rx.restoreMask(mask);
     if (comptime !is_linux) return;
     _ = linux.sigprocmask(linux.SIG.SETMASK, &mask, null);
 }
@@ -648,6 +694,10 @@ pub fn restoreMask(mask: SignalMask) void {
 /// sigsuspend(2): let the signals through that `mask` lets through and sleep,
 /// in one step, until one has been handled.
 pub fn suspendUntilSignal(mask: *const SignalMask) void {
+    if (comptime is_redox) {
+        _ = rx.sigsuspend(mask);
+        return;
+    }
     if (comptime !is_linux) return;
     _ = linux.syscall2(.rt_sigsuspend, @intFromPtr(mask), linux.NSIG / 8);
 }
@@ -657,6 +707,7 @@ fn wake(_: if (is_linux) linux.SIG else u32) callconv(.c) void {}
 /// While SIGCHLD is at its default it ends no sleep. Give it a handler that
 /// does nothing; true when there is one to take away with `restoreChild`.
 pub fn wakeOnChild() bool {
+    if (comptime is_redox) return rx.wakeOnChild();
     if (comptime !is_linux) return false;
     if (getSignal(SIGCHLD) != .default) return false;
     const act: linux.Sigaction = .{ .handler = .{ .handler = &wake }, .mask = linux.sigemptyset(), .flags = 0 };
@@ -769,6 +820,10 @@ const TIOCGPGRP = linux.T.IOCGPGRP;
 const TIOCSPGRP = linux.T.IOCSPGRP;
 
 pub fn tcgetattr(fd: i32) Error!Termios {
+    if (comptime is_redox) return stty.getTermios(fd) catch {
+        last_errno = @intCast(std.c._errno().*);
+        return error.Sys;
+    };
     if (comptime !is_linux) return nosys();
     var t: Termios = .{};
     _ = try check(linux.ioctl(fd, TCGETS, @intFromPtr(&t)));
@@ -776,6 +831,10 @@ pub fn tcgetattr(fd: i32) Error!Termios {
 }
 
 pub fn tcsetattr(fd: i32, t: *const Termios) Error!void {
+    if (comptime is_redox) return stty.setTermios(fd, t, .drain) catch {
+        last_errno = @intCast(std.c._errno().*);
+        return error.Sys;
+    };
     if (comptime !is_linux) return nosys();
     _ = try check(linux.ioctl(fd, TCSETSW, @intFromPtr(t)));
 }
@@ -806,12 +865,13 @@ fn dieRestoring(sig: linux.SIG) callconv(.c) void {
 /// (and end bracketed paste on `out`) if a signal ends the process. Signals
 /// that are caught or ignored are left as they are.
 pub fn guardTerminal(tty: i32, out: i32, modes: Termios) void {
-    if (comptime !is_linux) return;
+    if (comptime !is_linux and !is_redox) return;
     unguardTerminal();
     guard.tty = tty;
     guard.out = out;
     guard.modes = modes;
     guard.armed = true;
+    if (comptime is_redox) return rx.guardTerminal();
     for (fatal_signals) |s| {
         if (getSignal(s) != .default) continue;
         const act: linux.Sigaction = .{ .handler = .{ .handler = &dieRestoring }, .mask = linux.sigemptyset(), .flags = linux.SA.RESETHAND };
@@ -820,8 +880,13 @@ pub fn guardTerminal(tty: i32, out: i32, modes: Termios) void {
 }
 
 pub fn unguardTerminal() void {
-    if (comptime !is_linux) return;
+    if (comptime !is_linux and !is_redox) return;
     if (!guard.armed) return;
+    if (comptime is_redox) {
+        rx.unguardTerminal();
+        guard.armed = false;
+        return;
+    }
     for (fatal_signals) |s| if (guard.held[s]) {
         guard.held[s] = false;
         // one that has been given a trap in the meantime keeps it
@@ -858,16 +923,22 @@ pub fn winsize(fd: i32) ?WinSize {
 }
 
 pub fn getpgrp() i32 {
+    if (comptime is_redox) return rx.getpgid(0);
     if (comptime !is_linux) return 0;
     return @intCast(linux.getpgid(0));
 }
 
 pub fn setpgid(pid: i32, pgid: i32) Error!void {
+    if (comptime is_redox) {
+        _ = try rx.ok(std.c.setpgid(pid, pgid));
+        return;
+    }
     if (comptime !is_linux) return nosys();
     _ = try check(linux.setpgid(pid, pgid));
 }
 
 pub fn tcgetpgrp(fd: i32) Error!i32 {
+    if (comptime is_redox) return rx.tcgetpgrpFd(fd);
     if (comptime !is_linux) return nosys();
     var p: i32 = 0;
     _ = try check(linux.ioctl(fd, TIOCGPGRP, @intFromPtr(&p)));
@@ -875,6 +946,10 @@ pub fn tcgetpgrp(fd: i32) Error!i32 {
 }
 
 pub fn tcsetpgrp(fd: i32, pgid: i32) Error!void {
+    if (comptime is_redox) {
+        _ = try rx.ok(rx.tcsetpgrp(fd, pgid));
+        return;
+    }
     if (comptime !is_linux) return nosys();
     var p: i32 = pgid;
     _ = try check(linux.ioctl(fd, TIOCSPGRP, @intFromPtr(&p)));
@@ -887,6 +962,7 @@ pub const WCONTINUED: u32 = 8;
 /// wait4(2) with explicit flags (`WNOHANG`, `WUNTRACED`, `WCONTINUED`); pid 0
 /// in the result means nothing changed (with `WNOHANG`).
 pub fn waitpidFlags(pid: i32, flags: u32) Error!WaitResult {
+    if (comptime is_redox) return rx.waitpidFlags(pid, flags);
     if (comptime !is_linux) return nosys();
     var st: i32 = 0;
     const r = try check(linux.wait4(pid, &st, flags, null));
@@ -897,6 +973,8 @@ pub fn waitpidFlags(pid: i32, flags: u32) Error!WaitResult {
 /// that it can still be waited for; 0 when there is none. With `stops`,
 /// stopping and continuing count too.
 pub fn peekChild(stops: bool) Error!i32 {
+    // relibc has no waitid, and waitpid cannot be told to leave the child to be collected
+    if (comptime is_redox) return 0;
     if (comptime !is_linux) return nosys();
     var info: linux.siginfo_t = std.mem.zeroes(linux.siginfo_t);
     var flags: u32 = linux.W.NOHANG | linux.W.EXITED | linux.W.NOWAIT;
@@ -907,6 +985,10 @@ pub fn peekChild(stops: bool) Error!i32 {
 
 /// Stop signal of a wait status, or 0 when the child did not stop.
 pub fn statusStopSignal(status: u32) u8 {
+    if (comptime is_redox) {
+        if (status != 0xffff and status & 0xff == 0x7f) return @intCast((status >> 8) & 0xff);
+        return 0;
+    }
     if (comptime !is_linux) return 0;
     if (status != 0xffff and linux.W.IFSTOPPED(status)) return @intCast((status >> 8) & 0xff);
     return 0;
@@ -923,6 +1005,7 @@ pub fn statusCoreDumped(status: u32) bool {
 /// True when `fd` has input within `timeout_ms` (-1 forever). EINTR gives false
 /// with errno E_INTR.
 pub fn pollIn(fd: i32, timeout_ms: i32) bool {
+    if (comptime is_redox) return rx.pollIn(fd, timeout_ms);
     if (comptime !is_linux) return false;
     var p = [1]linux.pollfd{.{ .fd = fd, .events = 1, .revents = 0 }};
     const r = linux.poll(&p, 1, timeout_ms);
@@ -960,3 +1043,370 @@ test "readToEnd stops at its limit and reports a failed read" {
     try std.testing.expectEqualStrings("File too large", strerror(errno()));
     try std.testing.expectError(error.Sys, readToEnd(a, -1, &out, 9));
 }
+
+
+// ---------------------------------------------------------------------------
+// Redox. There is no raw system-call interface to use (relibc is the system
+// interface), so the same operations go through libc. `is_redox` is decided
+// by the target's name: see `lib/platform.zig`.
+
+const is_redox = @import("lib/platform.zig").is_redox;
+
+const rx = struct {
+    const c = std.c;
+    const self = @This();
+
+    extern "c" fn sigsuspend(mask: *const c.sigset_t) c_int;
+    extern "c" fn getpgid(pid: c_int) c_int;
+    extern "c" fn tcgetpgrp(fd: c_int) c_int;
+    extern "c" fn tcsetpgrp(fd: c_int, pgrp: c_int) c_int;
+    extern "c" fn setresuid(r: u32, e: u32, s: u32) c_int;
+    extern "c" fn setresgid(r: u32, e: u32, s: u32) c_int;
+    extern "c" fn mkstemp(template: [*:0]u8) c_int;
+    extern "c" fn opendir(path: [*:0]const u8) ?*anyopaque;
+    extern "c" fn readdir(dir: *anyopaque) ?*c.dirent;
+    extern "c" fn closedir(dir: *anyopaque) c_int;
+
+    fn fail() Error {
+        last_errno = @intCast(c._errno().*);
+        return error.Sys;
+    }
+
+    /// The result of a call that returns -1 on error.
+    fn ok(r: anytype) Error!@TypeOf(r) {
+        if (r < 0) return fail();
+        return r;
+    }
+
+    fn interrupted() bool {
+        return c._errno().* == 4;
+    }
+
+    fn open(path: []const u8, f: OpenFlags, mode: u32) Error!i32 {
+        var cp: CPath = .{};
+        const p = try cp.init(path);
+        const o: c.O = .{
+            .ACCMODE = if (f.write and f.read) .RDWR else if (f.write) .WRONLY else .RDONLY,
+            .CREAT = f.create,
+            .EXCL = f.excl,
+            .TRUNC = f.trunc,
+            .APPEND = f.append,
+            .CLOEXEC = f.cloexec,
+            .DIRECTORY = f.directory,
+        };
+        while (true) {
+            const r = c.open(p.ptr, o, @as(c.mode_t, mode));
+            // a caught signal is reported (E_INTR) so the shell can run its trap and retry
+            if (r < 0 and interrupted() and !any_pending.load(.seq_cst)) continue;
+            return ok(r);
+        }
+    }
+
+    fn close(fd: i32) void {
+        _ = c.close(fd);
+    }
+
+    fn read(fd: i32, buf: []u8) Error!usize {
+        const r = c.read(fd, buf.ptr, buf.len);
+        if (r < 0) return fail();
+        return @intCast(r);
+    }
+
+    fn writeAll(fd: i32, bytes: []const u8) Error!void {
+        var off: usize = 0;
+        while (off < bytes.len) {
+            const r = c.write(fd, bytes.ptr + off, bytes.len - off);
+            if (r < 0) {
+                if (interrupted()) continue;
+                return fail();
+            }
+            off += @intCast(r);
+        }
+    }
+
+    fn dup(fd: i32) Error!i32 {
+        return ok(c.dup(fd));
+    }
+
+    fn dup2(old: i32, new: i32) Error!i32 {
+        while (true) {
+            const r = c.dup2(old, new);
+            if (r < 0 and interrupted()) continue;
+            return ok(r);
+        }
+    }
+
+    fn dupAbove(fd: i32, min: i32) Error!i32 {
+        return ok(c.fcntl(fd, c.F.DUPFD_CLOEXEC, @as(c_int, min)));
+    }
+
+    fn setBlocking(fd: i32) bool {
+        const flags = c.fcntl(fd, c.F.GETFL, @as(c_int, 0));
+        if (flags < 0) return false;
+        const nonblock: c_int = @bitCast(@as(u32, @bitCast(c.O{ .NONBLOCK = true })));
+        if (flags & nonblock == 0) return false;
+        return c.fcntl(fd, c.F.SETFL, flags & ~nonblock) >= 0;
+    }
+
+    fn setCloexec(fd: i32, on: bool) void {
+        _ = c.fcntl(fd, c.F.SETFD, @as(c_int, if (on) c.FD_CLOEXEC else 0));
+    }
+
+    fn fdIsOpen(fd: i32) bool {
+        return c.fcntl(fd, c.F.GETFD, @as(c_int, 0)) >= 0;
+    }
+
+    fn pipe() Error![2]i32 {
+        var fds: [2]i32 = undefined;
+        _ = try ok(c.pipe2(&fds, .{ .CLOEXEC = true }));
+        errdefer for (fds) |fd| self.close(fd);
+        for (&fds) |*fd| {
+            if (fd.* > 2) continue;
+            const moved = try self.dupAbove(fd.*, 10);
+            self.close(fd.*);
+            fd.* = moved;
+        }
+        return fds;
+    }
+
+    /// There is no memfd_create: an unlinked temporary file does the same.
+    fn memfileWith(bytes: []const u8) Error!i32 {
+        var name: [32:0]u8 = undefined;
+        const template = "/tmp/.sh-heredocXXXXXX";
+        @memcpy(name[0..template.len], template);
+        name[template.len] = 0;
+        const fd = try ok(mkstemp(&name));
+        errdefer self.close(fd);
+        _ = c.unlink(&name);
+        try self.writeAll(fd, bytes);
+        _ = try ok(c.lseek(fd, 0, 0));
+        return fd;
+    }
+
+    fn fork() Error!i32 {
+        return ok(c.fork());
+    }
+
+    fn execve(gpa: std.mem.Allocator, path: []const u8, argv: []const []const u8, envp: []const []const u8) Error!void {
+        const oom = struct {
+            fn f() Error {
+                last_errno = E_NOMEM;
+                return error.Sys;
+            }
+        }.f;
+        const pz = gpa.dupeSentinel(u8, path, 0) catch return oom();
+        const av = gpa.alloc(?[*:0]const u8, argv.len + 1) catch return oom();
+        const ev = gpa.alloc(?[*:0]const u8, envp.len + 1) catch return oom();
+        for (argv, 0..) |a, i| av[i] = (gpa.dupeSentinel(u8, a, 0) catch return oom()).ptr;
+        av[argv.len] = null;
+        for (envp, 0..) |a, i| ev[i] = (gpa.dupeSentinel(u8, a, 0) catch return oom()).ptr;
+        ev[envp.len] = null;
+        _ = try ok(c.execve(pz.ptr, @ptrCast(av.ptr), @ptrCast(ev.ptr)));
+    }
+
+    fn waitpidFlags(pid: i32, flags: u32) Error!WaitResult {
+        var st: c_int = 0;
+        const r = try ok(c.waitpid(pid, &st, @bitCast(flags)));
+        return .{ .pid = r, .status = @bitCast(st) };
+    }
+
+    fn kill(pid: i32, sig: u8) Error!void {
+        _ = try ok(c.kill(pid, @enumFromInt(sig)));
+    }
+
+    fn lockExclusive(fd: i32) Error!void {
+        while (true) {
+            const r = c.flock(fd, 2);
+            if (r < 0 and interrupted() and !any_pending.load(.seq_cst)) continue;
+            _ = try ok(r);
+            return;
+        }
+    }
+
+    fn fsync(fd: i32) Error!void {
+        _ = try ok(c.fsync(fd));
+    }
+
+    fn fchown(fd: i32, uid: u32, gid: u32) Error!void {
+        _ = try ok(c.fchown(fd, uid, gid));
+    }
+
+    fn infoOf(st: *const c.Stat) FileInfo {
+        const fmt = st.mode & 0o170000;
+        return .{
+            .kind = switch (fmt) {
+                0o100000 => .file,
+                0o040000 => .dir,
+                0o120000 => .symlink,
+                0o010000 => .fifo,
+                0o140000 => .socket,
+                0o060000 => .block,
+                0o020000 => .char,
+                else => .none,
+            },
+            .mode = st.mode & 0o7777,
+            .size = @intCast(st.size),
+            .uid = st.uid,
+            .gid = st.gid,
+            .ino = st.ino,
+            .dev = st.dev,
+            .mtime_sec = st.mtim.sec,
+            .mtime_nsec = @intCast(st.mtim.nsec),
+        };
+    }
+
+    fn stat(path: []const u8, follow: bool) Error!FileInfo {
+        var cp: CPath = .{};
+        const p = try cp.init(path);
+        var st: c.Stat = undefined;
+        _ = try ok(c.fstatat(c.AT.FDCWD, p.ptr, &st, if (follow) 0 else c.AT.SYMLINK_NOFOLLOW));
+        return self.infoOf(&st);
+    }
+
+    fn fstat(fd: i32) Error!FileInfo {
+        var st: c.Stat = undefined;
+        _ = try ok(c.fstat(fd, &st));
+        return self.infoOf(&st);
+    }
+
+    fn listDir(gpa: std.mem.Allocator, path: []const u8, out: *std.ArrayList([]u8)) (Error || error{OutOfMemory})!void {
+        var cp: CPath = .{};
+        const p = try cp.init(if (path.len == 0) "." else path);
+        const dir = opendir(p.ptr) orelse return fail();
+        defer _ = closedir(dir);
+        while (readdir(dir)) |ent| {
+            const name = std.mem.sliceTo(@as([*:0]const u8, @ptrCast(&ent.name)), 0);
+            if (std.mem.eql(u8, name, ".") or std.mem.eql(u8, name, "..")) continue;
+            try out.append(gpa, try gpa.dupe(u8, name));
+        }
+    }
+
+    fn cpuTimes() Times {
+        var t: Times = .{ .user = 0, .system = 0, .child_user = 0, .child_system = 0 };
+        var ru: c.rusage = undefined;
+        if (c.getrusage(0, &ru) == 0) {
+            t.user = @as(u64, @intCast(ru.utime.sec)) * 1_000_000 + @as(u64, @intCast(ru.utime.usec));
+            t.system = @as(u64, @intCast(ru.stime.sec)) * 1_000_000 + @as(u64, @intCast(ru.stime.usec));
+        }
+        if (c.getrusage(-1, &ru) == 0) {
+            t.child_user = @as(u64, @intCast(ru.utime.sec)) * 1_000_000 + @as(u64, @intCast(ru.utime.usec));
+            t.child_system = @as(u64, @intCast(ru.stime.sec)) * 1_000_000 + @as(u64, @intCast(ru.stime.usec));
+        }
+        return t;
+    }
+
+    fn getrlimit(resource: u32) Error!Rlimit {
+        var rl: c.rlimit = undefined;
+        _ = try ok(c.getrlimit(@enumFromInt(resource), &rl));
+        return .{ .soft = rl.cur, .hard = rl.max };
+    }
+
+    fn setrlimit(resource: u32, l: Rlimit) Error!void {
+        const rl: c.rlimit = .{ .cur = l.soft, .max = l.hard };
+        _ = try ok(c.setrlimit(@enumFromInt(resource), &rl));
+    }
+
+    fn trapHandler(sig: c.SIG) callconv(.c) void {
+        const n: usize = @intFromEnum(sig);
+        if (n < nsig) {
+            pending_flags[n].store(true, .seq_cst);
+            any_pending.store(true, .seq_cst);
+        }
+    }
+
+    fn wake(_: c.SIG) callconv(.c) void {}
+
+    fn action(handler: ?c.Sigaction.handler_fn) c.Sigaction {
+        return .{ .handler = .{ .handler = handler }, .mask = emptySet(), .flags = 0 };
+    }
+
+    fn emptySet() c.sigset_t {
+        return 0;
+    }
+
+    fn setSignal(sig: u8, act_kind: SignalAction) bool {
+        if (sig == 0 or sig >= nsig or sig == 9 or sig == 19) return false;
+        const act = action(switch (act_kind) {
+            .default => @ptrFromInt(0),
+            .ignore => @ptrFromInt(1),
+            .catch_flag => &self.trapHandler,
+        });
+        return c.sigaction(@enumFromInt(sig), &act, null) == 0;
+    }
+
+    fn getSignal(sig: u8) SignalAction {
+        if (sig == 0 or sig >= nsig or sig == 9 or sig == 19) return .default;
+        var old: c.Sigaction = undefined;
+        if (c.sigaction(@enumFromInt(sig), null, &old) != 0) return .default;
+        const h = @intFromPtr(old.handler.handler);
+        if (h == 0) return .default;
+        if (h == 1) return .ignore;
+        return .catch_flag;
+    }
+
+    fn blockSignals() c.sigset_t {
+        const all: c.sigset_t = ~@as(c.sigset_t, 0);
+        var before: c.sigset_t = 0;
+        _ = c.sigprocmask(c.SIG.BLOCK, &all, &before);
+        return before;
+    }
+
+    fn restoreMask(mask: c.sigset_t) void {
+        _ = c.sigprocmask(c.SIG.SETMASK, &mask, null);
+    }
+
+    fn wakeOnChild() bool {
+        if (self.getSignal(SIGCHLD) != .default) return false;
+        const act = action(&self.wake);
+        return c.sigaction(@enumFromInt(SIGCHLD), &act, null) == 0;
+    }
+
+    fn dieRestoring(sig: c.SIG) callconv(.c) void {
+        if (guard.armed) {
+            // not a draining set: a terminal that has gone away must not hold the shell
+            stty.setTermios(guard.tty, &guard.modes, .now) catch {};
+            const paste_off = "\x1b[?2004l";
+            _ = c.write(guard.out, paste_off, paste_off.len);
+        }
+        _ = c.kill(c.getpid(), sig);
+    }
+
+    fn guardTerminal() void {
+        for (fatal_signals) |sg| {
+            if (self.getSignal(sg) != .default) continue;
+            const act: c.Sigaction = .{ .handler = .{ .handler = &self.dieRestoring }, .mask = emptySet(), .flags = @intCast(c.SA.RESETHAND) };
+            guard.held[sg] = c.sigaction(@enumFromInt(sg), &act, null) == 0;
+        }
+    }
+
+    fn unguardTerminal() void {
+        for (fatal_signals) |sg| if (guard.held[sg]) {
+            guard.held[sg] = false;
+            var old: c.Sigaction = undefined;
+            if (c.sigaction(@enumFromInt(sg), null, &old) != 0) continue;
+            if (old.handler.handler == &self.dieRestoring) _ = self.setSignal(sg, .default);
+        };
+    }
+
+    fn tcgetpgrpFd(fd: i32) Error!i32 {
+        return ok(self.tcgetpgrp(fd));
+    }
+
+    fn pollIn(fd: i32, timeout_ms: i32) bool {
+        var p = [1]c.pollfd{.{ .fd = fd, .events = 1, .revents = 0 }};
+        const r = c.poll(&p, 1, timeout_ms);
+        if (r < 0) {
+            last_errno = @intCast(c._errno().*);
+            return false;
+        }
+        return r > 0;
+    }
+
+    fn dropPrivileges() Error!void {
+        const uid = c.getuid();
+        const gid = c.getgid();
+        if (uid == c.geteuid() and gid == c.getegid()) return;
+        _ = try ok(setresgid(gid, gid, gid));
+        _ = try ok(setresuid(uid, uid, uid));
+    }
+};
