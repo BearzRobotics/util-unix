@@ -28,7 +28,7 @@ Shell options (as with `set`; -x turns an option on, +x turns it off):
   -C  noclobber      '>' does not overwrite an existing regular file
   -e  errexit        exit when a command fails (with the usual exceptions)
   -f  noglob         disable pathname expansion
-  -h  hashall        remember command locations
+  -h                 accepted for compatibility (hashall); no -o name
   -m  monitor        job control: process groups, jobs, fg, bg (on when interactive)
   -n  noexec         read and check commands but do not run them
   -u  nounset        expanding an unset variable is an error

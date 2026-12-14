@@ -44,12 +44,39 @@ Lines wrap at the terminal width (the terminal on standard output, else $COLUMNS
 | 1 | Any failure: a bad setting, no terminal, or the terminal refused part of the request. |
 
 
+# ENVIRONMENT
+
+**COLUMNS**
+: Width used to wrap **-a** output when standard output is not a terminal (a positive integer); otherwise 80. The terminal's own size wins when standard output is a terminal.
+
+**LC_ALL**, **LC_CTYPE**, **LANG**
+: The first of these that is set and not empty decides whether names in messages are written with their printable UTF-8 characters as they are (a locale whose character set is UTF-8) or byte by byte as `\303\251` escapes (any other locale, including C and POSIX).
+
+# FILES
+
+DEVICE given with **-F**
+: Opened non-blocking so a modem line without carrier does not hang stty.
+
+Standard input
+: The terminal used when **-F** is absent.
+
 # EXAMPLES
 
     stty -a
     stty -echo; read -r secret; stty echo
     saved=$(stty -g); stty raw; stty "$saved"
     stty -F /dev/ttyUSB0 115200 cs8 -parenb
+
+Save the state, change it, restore it (run on a terminal; **stty** reports `Inappropriate ioctl for device` otherwise):
+
+    saved=$(stty -g)
+    stty -echo
+    IFS= read -r secret
+    stty "$saved"
+
+Name the terminal explicitly when standard input is a pipe:
+
+    stty -F /dev/tty -a
 
 # DIAGNOSTICS
 
@@ -80,6 +107,17 @@ A speed may be any number of baud (a fraction is rounded). **-g** does not recor
 # PERFORMANCE
 
 Dominated by process start-up. Not benchmarked.
+
+# TROUBLESHOOTING
+
+`stty: 'standard input': Inappropriate ioctl for device`
+: Standard input is not a terminal (a pipe, a file, /dev/null). Name the terminal: `stty -F /dev/tty -a`, or run stty from an interactive shell.
+
+A setting is refused
+: The terminal driver accepted only part of the request; stty reads the settings back and reports `unable to perform all requested operations`, status 1. Check with `stty -a` which setting did not stick (a speed the hardware lacks, a setting the line discipline ignores).
+
+Terminal left broken (no echo, no line breaks)
+: Type `stty sane` (press Enter with Ctrl-J if Enter does not work), or restore a saved state with `stty $(cat saved)`, where saved was produced by `stty -g > saved`.
 
 # SEE ALSO
 

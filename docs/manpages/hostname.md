@@ -30,7 +30,7 @@ With no operand prints the host name. With a NAME, or the first non-comment line
 
 **-F** FILE, **--file** FILE: read the new name from FILE.
 
-**-V**, **--version**, **-h**, **--help**: print and exit. (**-h** prints the usage and exits 255, as the reference does.)
+**-V**, **--version**, **-h**, **--help**: print and exit. (**-h** and **--help** print the usage and exit 255, as the reference does; **-V** and **--version** exit 0.)
 
 **-I**, **--all-ip-addresses**: every address of the interfaces that are up, other than the loopback and IPv6 link-local ones, each followed by a space.
 
@@ -45,10 +45,26 @@ With no operand prints the host name. With a NAME, or the first non-comment line
 | 255 | Usage error. |
 
 
+# ENVIRONMENT
+
+None. hostname reads no environment variable. The behavior depends on the name it is run as: `domainname`, `nisdomainname` and `ypdomainname` behave as **-y**, and `dnsdomainname` as **-d**.
+
+# FILES
+
+/etc/hostname
+: Read by **-b** (when the host name is empty or `(none)`, it is set from this file, else to `localhost`).
+
+/etc/hosts
+: Searched by **-f**, **-d**, **-i**, **-a** and **-A** for the names and addresses of the host; the DNS is never asked.
+
 # EXAMPLES
 
     hostname
     hostname -s
+    hostname -F /etc/hostname
+
+Set the name from a file, as root (an unreadable FILE gives `hostname: No such file or directory`, status 1):
+
     hostname -F /etc/hostname
 
 # DIAGNOSTICS
@@ -80,6 +96,20 @@ No DNS or NSS: names are completed from /etc/hosts only.
 # PERFORMANCE
 
 Dominated by process start-up. Not benchmarked.
+
+# TROUBLESHOOTING
+
+`hostname: you must be root to change the host name`
+: Setting the name needs CAP_SYS_ADMIN in the UTS namespace; run with sudo or in a container that grants it. Status 1; nothing was changed.
+
+`hostname: Name or service not known` with **-f** or **-i**
+: The host name has no line in /etc/hosts. Add `127.0.1.1 NAME` to /etc/hosts. Status 1.
+
+`hostname: Local domain name not set` with **-y**
+: The kernel's NIS domain name is empty (the usual case); set it with `hostname -y NAME` as root or ignore it.
+
+Status 255 after **-h** or **--help**
+: Deliberate: the usage text is printed and the status is 255, as the reference implementation does. In a script, use `hostname -V` to test for presence.
 
 # SEE ALSO
 

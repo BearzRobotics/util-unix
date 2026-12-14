@@ -34,6 +34,18 @@ Standard output: the terminal path, or `not a tty` unless **-s**.
 | 3 | Write error. |
 
 
+# ENVIRONMENT
+
+**LC_ALL**, **LC_CTYPE**, **LANG**
+: The first of these that is set and not empty decides whether names in messages are written with their printable UTF-8 characters as they are (a locale whose character set is UTF-8) or byte by byte as `\303\251` escapes (any other locale, including C and POSIX).
+
+tty prints a name only as the kernel gives it, so the locale has no other effect.
+
+# FILES
+
+/proc/self/fd/0
+: A link whose target names the terminal. Without /proc, standard input is reported as `not a tty` with status 1 even on a terminal.
+
 # EXAMPLES
 
     tty
@@ -68,6 +80,17 @@ Needs /proc to name the terminal; without it a terminal is reported as "not a tt
 # PERFORMANCE
 
 Dominated by process start-up. Measured on 2026-11-07 against GNU tty 9.7 with standard input on /dev/null (docs/benchmarks/2026-11-07.md): 0.18 of GNU's cycles, wall 0.90. The binary is about 7 times larger. One run per case on WSL2; differences within about 20% are noise.
+
+# TROUBLESHOOTING
+
+`not a tty` and status 1 on an interactive terminal
+: /proc is not mounted (a container or chroot without it). Check with `ls -l /proc/self/fd/0`; mount it with `mount -t proc proc /proc`, or run tty inside an environment that has it.
+
+Status 1 in a pipeline
+: Standard input is the pipe, not the terminal. `tty` reads its own standard input; use `tty < /dev/tty` to ask about the controlling terminal.
+
+Status 2
+: A usage error (an operand or an unknown option). Nothing is printed on standard output.
 
 # SEE ALSO
 

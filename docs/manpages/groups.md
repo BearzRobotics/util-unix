@@ -32,10 +32,31 @@ One line per user, group names separated by spaces; an unnamed group is printed 
 | 1 | Any failure, including a usage error. Processing continues with the next operand after an error on one of them. |
 
 
+# ENVIRONMENT
+
+**POSIXLY_CORRECT**
+: When set (to any value), option parsing stops at the first operand, so `groups` treats a later `-x` as an operand; without it options may follow operands, as with GNU getopt.
+
+**LC_ALL**, **LC_CTYPE**, **LANG**
+: The first of these that is set and not empty decides whether file names in messages are written with their printable UTF-8 characters as they are (a locale whose character set is UTF-8) or byte by byte as `\303\251` escapes (any other locale, including C and POSIX).
+
+# FILES
+
+/etc/passwd, /etc/group, /var/run/nscd/socket
+: As for id(1).
+
 # EXAMPLES
 
     groups
     groups root alice
+
+Groups of another account (read from the databases, so a membership added a minute ago shows):
+
+    groups root
+
+Exit status 1 and a message for an unknown user, while the others are still listed:
+
+    groups root nosuchuser
 
 # DIAGNOSTICS
 
@@ -66,6 +87,14 @@ Same group-count limit as id(1). See docs/compatibility/groups.md.
 # PERFORMANCE
 
 Dominated by process start-up. Measured on 2026-11-07 against GNU groups 9.7 (docs/benchmarks/2026-11-07.md): 0.12-0.20 of GNU's cycles, wall 0.66-0.72. The binary is about 7 times larger. One run per case on WSL2; differences within about 20% are noise.
+
+# TROUBLESHOOTING
+
+`groups: 'NAME': no such user`
+: As for id(1); check with `getent passwd NAME`. Status 1.
+
+A group is missing from the list
+: With no operand groups reports the running process, whose supplementary groups were fixed at login; a group added to /etc/group later appears only after a new login. With a USERNAME it reads the databases, so it shows the new membership at once.
 
 # SEE ALSO
 

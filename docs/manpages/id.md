@@ -51,11 +51,34 @@ One line per user. With **-n**, an id that has no name is printed as a number an
 | 1 | Any failure, including a usage error. Processing continues with the next operand after an error on one of them. |
 
 
+# ENVIRONMENT
+
+**POSIXLY_CORRECT**
+: When set (to any value), option parsing stops at the first operand, so `id` treats a later `-x` as an operand; without it options may follow operands, as with GNU getopt.
+: With it set, the default output also omits the security context.
+
+**LC_ALL**, **LC_CTYPE**, **LANG**
+: The first of these that is set and not empty decides whether file names in messages are written with their printable UTF-8 characters as they are (a locale whose character set is UTF-8) or byte by byte as `\303\251` escapes (any other locale, including C and POSIX).
+
+# FILES
+
+/etc/passwd, /etc/group
+: User and group names; a user not found there is looked up through the name service cache daemon (nscd, nsncd, unscd) when its socket /var/run/nscd/socket exists.
+
+/proc/mounts, /proc/self/attr/current
+: Used for **-Z** and the context shown in the default output on an SELinux system.
+
 # EXAMPLES
 
     id
     id -un
     id -Gn alice
+
+Names of all groups of the current user, then of another user, one group per NUL-terminated item for `xargs -0`:
+
+    id -Gn
+    id -Gn root
+    id -G -z
 
 # DIAGNOSTICS
 
@@ -86,6 +109,14 @@ The SELinux paths have not been run on a system with a policy. The number of sup
 # PERFORMANCE
 
 Dominated by process start-up. Measured on 2026-11-07 against GNU id 9.7 (docs/benchmarks/2026-11-07.md): 0.08-0.18 of GNU's cycles, wall 0.45-0.63. The binary is about 6 times larger. One run per case on WSL2; differences within about 20% are noise.
+
+# TROUBLESHOOTING
+
+`id: 'NAME': no such user`
+: NAME is in neither /etc/passwd nor the name service. Check with `getent passwd NAME`. Status 1; later operands are still processed.
+
+`id: --context (-Z) works only on an SELinux-enabled kernel`
+: The kernel has no SELinux policy loaded (AppArmor is not SELinux). Omit **-Z**.
 
 # SEE ALSO
 

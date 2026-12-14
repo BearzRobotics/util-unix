@@ -58,7 +58,7 @@ Bold type is literal text. Italic or uppercase names are values you supply. A di
 : Read and parse but do not run (noexec). A syntax error still gives status 2.
 
 -o option, +o option
-: Turn an option on or off by name: allexport, errexit, ignoreeof, monitor, noclobber, noexec, noglob, nolog, notify, nounset, pipefail, posix, verbose, vi, xtrace, emacs. **posix** is described under EXTENSIONS. With no name, **-o** prints the settings and **+o** prints commands that restore them.
+: Turn an option on or off by name: allexport, debug, emacs, errexit, ignoreeof, interactive, monitor, noclobber, noexec, noglob, nolog, notify, nounset, pipefail, posix, privileged, stdin, verbose, vi, xtrace. **interactive** and **stdin** are the options **-i** and **-s**. **debug** and **privileged** are accepted for compatibility and have no effect (the privileged-mode behavior is chosen with the invocation option **-p**). **hashall** (**-h**) and **notify** (**-b**) are accepted letters; **-h** has no long name here. **posix** is described under EXTENSIONS. With no name, **-o** prints the settings and **+o** prints commands that restore them.
 
 -s
 : Read commands from standard input. The operands are the positional parameters. With **-c**, see there.

@@ -44,6 +44,22 @@ Sets the `security.selinux` attribute of each FILE to CONTEXT, to RFILE's contex
 | 1 | A file could not be examined or changed, or the usage was wrong. |
 
 
+# ENVIRONMENT
+
+**POSIXLY_CORRECT**
+: When set (to any value), option parsing stops at the first operand, so `chcon` treats a later `-x` as an operand; without it options may follow operands, as with GNU getopt.
+
+**LC_ALL**, **LC_CTYPE**, **LANG**
+: The first of these that is set and not empty decides whether file names in messages are written with their printable UTF-8 characters as they are (a locale whose character set is UTF-8) or byte by byte as `\303\251` escapes (any other locale, including C and POSIX).
+
+# FILES
+
+/proc/mounts
+: Used to detect a mounted selinuxfs.
+
+/proc/self/fd/N
+: Used to reach the file being changed by descriptor, so a path swapped during a walk cannot redirect the change.
+
 # EXAMPLES
 
     chcon system_u:object_r:httpd_sys_content_t:s0 index.html
@@ -79,6 +95,17 @@ Behaviour under a loaded policy was not run.
 # PERFORMANCE
 
 Dominated by process start-up and the attribute calls. Not benchmarked.
+
+# TROUBLESHOOTING
+
+`chcon: failed to change context of 'F' to 'C': Operation not supported`
+: The file system does not store SELinux labels (tmpfs without labeling, some network or FUSE systems), or SELinux is off. Check `ls -Z F` and `mount`.
+
+`Invalid argument`
+: CONTEXT is not valid in the loaded policy (a bad user, role or type, or a missing range). Compare with `ls -Z` on a file that has the label you want, or use **--reference**.
+
+A recursive run stopped halfway
+: chcon continues after an error on one file and reports status 1 at the end; rerun the same command after fixing the cause, which is safe because setting a label is idempotent.
 
 # SEE ALSO
 

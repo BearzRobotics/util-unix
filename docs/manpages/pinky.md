@@ -40,6 +40,31 @@ Times are local, in the zone **TZ** selects: a zone name or file, or a POSIX rul
 | 1 | Usage error, or `-l` without a user. |
 
 
+# ENVIRONMENT
+
+**LC_ALL**, **LC_TIME**, **LANG**
+: The first that is set decides the time format, as for who(1).
+
+**TZ**
+: Time zone for the login times, as for who(1).
+
+**POSIXLY_CORRECT**
+: When set (to any value), option parsing stops at the first operand, so `pinky` treats a later `-x` as an operand; without it options may follow operands, as with GNU getopt.
+
+**LC_ALL**, **LC_CTYPE**, **LANG**
+: The first of these that is set and not empty decides whether names in messages are written with their printable UTF-8 characters as they are (a locale whose character set is UTF-8) or byte by byte as `\303\251` escapes (any other locale, including C and POSIX).
+
+# FILES
+
+/var/run/utmp, /run/systemd/sessions, /proc
+: Where logins come from, in that order, as for who(1).
+
+/etc/passwd, /etc/group, nscd
+: Real name (GECOS field), home directory and shell of each user.
+
+~/.project, ~/.plan
+: Shown by long format (**-l**) unless **-h** or **-p** omits them. Their line breaks are kept; control characters are shown as `?`.
+
 # EXAMPLES
 
     pinky
@@ -74,6 +99,14 @@ The short format is not verified against GNU: the available GNU pinky reads syst
 # PERFORMANCE
 
 Dominated by process start-up. Not benchmarked.
+
+# TROUBLESHOOTING
+
+`-l` with no user gives status 1
+: The long format needs at least one USER; list everyone in the short format with `pinky` or `pinky -s`.
+
+Unknown login in long format
+: Only the line `Login name: X    In real life:  ???` is printed for a name that is not in the user database; the status stays 0.
 
 # SEE ALSO
 

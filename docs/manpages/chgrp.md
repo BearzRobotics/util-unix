@@ -14,7 +14,40 @@ Changes the group of each FILE to GROUP (a name or a decimal id), or to that of 
 
 # OPTIONS
 
-The same options as chown(1): **-c -f -v -h -R -H -L -P**, **--dereference**, **--from**, **--preserve-root**, **--no-preserve-root**, **--reference**, **--help**, **--version**.
+**-c**, **--changes**
+: Like **-v**, but report only the files whose group actually changed.
+
+**-v**, **--verbose**
+: Report every file processed on standard output.
+
+**-f**, **--silent**, **--quiet**
+: Suppress most error messages. The exit status still shows failure.
+
+**--dereference**, **-h**, **--no-dereference**
+: Affect the file a symbolic link points to (the default), or the link itself (**-h**, useful only where a link's group can be changed).
+
+**--from**=*CURRENT_OWNER:CURRENT_GROUP*
+: Change a file only if its current owner and/or group match; an omitted part is not required to match. Either part may be a name or a number.
+
+**--preserve-root**, **--no-preserve-root**
+: With **-R**, refuse to operate on "/" (default: **--no-preserve-root**).
+
+**--reference**=*RFILE*
+: Use the group of RFILE (always dereferenced) instead of GROUP.
+
+**-R**, **--recursive**
+: Operate on directories and their contents recursively.
+
+**-H**, **-L**, **-P**
+: With **-R**: follow a symbolic link named on the command line only (**-H**), follow every link to a directory (**-L**), or follow none (**-P**, the default). The last one given wins.
+
+**--help**, **--version**
+: Print help or version information on standard output and exit 0.
+
+Unambiguous abbreviations of long options are accepted (`--ref=F`).
+
+**--json-in**
+: Take the files from JSON records on standard input, one array or one object per line, as `ls --json` and `find -json` of util-core write them: each file is `path_bytes` if the record has it, else `path`; records with `"total":true` are skipped. Every record is checked first, and a bad one means nothing is changed; a `path` containing U+FFFD with no `path_bytes` is refused. No records, nothing to do. It cannot be combined with file operands. Nothing is read as JSON without this option. Not in GNU chgrp.
 
 # OPERANDS
 
@@ -24,9 +57,6 @@ The same options as chown(1): **-c -f -v -h -R -H -L -P**, **--dereference**, **
 
 As chown(1), with "group" wording: `changed group of 'NAME' from OLD to NEW` or `group of 'NAME' retained as GROUP`.
 
---json-in
-: Take the files from JSON records on standard input, one array or one object per line, as `ls --json` and `find -json` of util-core write them: each file is `path_bytes` if the record has it, else `path`; records with `"total":true` are skipped. Every record is checked first, and a bad one means nothing is changed; a `path` containing U+FFFD with no `path_bytes` is refused. No records, nothing to do. It cannot be combined with file operands. Nothing is read as JSON without this option. Not in GNU chgrp.
-
 # EXIT STATUS
 
 | Status | Meaning |
@@ -34,6 +64,19 @@ As chown(1), with "group" wording: `changed group of 'NAME' from OLD to NEW` or 
 | 0 | Success. |
 | 1 | Any failure, including a usage error. Processing continues with the next operand after an error on one of them. |
 
+
+# ENVIRONMENT
+
+**POSIXLY_CORRECT**
+: When set (to any value), option parsing stops at the first operand, so `chgrp` treats a later `-x` as an operand; without it options may follow operands, as with GNU getopt.
+
+**LC_ALL**, **LC_CTYPE**, **LANG**
+: The first of these that is set and not empty decides whether file names in messages are written with their printable UTF-8 characters as they are (a locale whose character set is UTF-8) or byte by byte as `\303\251` escapes (any other locale, including C and POSIX).
+
+# FILES
+
+/etc/passwd, /etc/group
+: Looked up for names; a name not found there is asked of the name service cache daemon at /var/run/nscd/socket if it exists.
 
 # EXAMPLES
 
@@ -69,6 +112,17 @@ See chown(1) and docs/compatibility/chgrp.md.
 # PERFORMANCE
 
 Measured on 2026-11-07 against GNU chgrp 9.7 (docs/benchmarks/2026-11-07.md): recursive group changes over 10,000 files used 0.45-0.54 of GNU's cycles, with wall time 0.76-0.91 of GNU's. The binary is about 4.7 times larger. One run per case on WSL2; differences within about 20% are noise.
+
+# TROUBLESHOOTING
+
+`chgrp: invalid group: 'X'`
+: No such group; check with `getent group X`. Status 1.
+
+`changing group of 'F': Operation not permitted`
+: A non-root user may change a file only if they own it and belong to the new group (`id -G`). Status 1; other files are still processed.
+
+Recovery after a wrong `chgrp -R`
+: The old groups are not recorded. Save them first: `find DIR -printf '%G %p\n' > groups.txt`.
 
 # SEE ALSO
 

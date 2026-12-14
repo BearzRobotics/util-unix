@@ -30,6 +30,24 @@ Databases: ahosts ahostsv4 ahostsv6 aliases ethers group gshadow hosts initgroup
 
 *database*, then zero or more *key*s.
 
+# LOOKUP ORDER
+
+    getent DATABASE KEY
+          |
+          v
+    read /etc/DATABASE ------ key found? --yes--> print entry, status 0
+                                  |
+                                  no
+                                  v
+    passwd, group or initgroups,  socket /var/run/nscd/socket present?
+                                  |no                  |yes
+                                  v                    v
+                         status 2 (not found)   ask nscd/nsncd/unscd
+                                                found: print, status 0
+                                                else:  status 2
+
+With no key the whole file is listed (status 0); `netgroup` cannot be listed (status 3).
+
 # OUTPUT
 
 Entries on standard output, one per line, in glibc's formats. Errors on standard error.
@@ -45,10 +63,32 @@ Entries on standard output, one per line, in glibc's formats. Errors on standard
 | 64 | Invalid option. |
 
 
+# ENVIRONMENT
+
+None. getent reads no environment variable; its sources are the files below and, for accounts, the name service cache daemon. **-A**, **-i** and their long forms are accepted for glibc compatibility and ignored. **-s** *CONFIG* accepts only the `files` service (also `DATABASE:files`); any other service answers nothing, as a service with no entries would (status 2).
+
+# FILES
+
+/etc/passwd, /etc/group, /etc/shadow, /etc/gshadow, /etc/hosts, /etc/networks, /etc/protocols, /etc/services, /etc/rpc, /etc/ethers, /etc/aliases
+: The file behind each database of the same name; `ahosts*` and `hosts` use /etc/hosts and `initgroups` uses /etc/group. `netgroup` has no source: a lookup finds nothing (status 2) and enumeration is not supported (status 3).
+
+/var/run/nscd/socket
+: Asked, for a passwd or group key that the file does not have, when the socket exists (nscd, nsncd, unscd). The file is always read first; the daemon is not asked when a database file was given for testing.
+
+A query that is not by file (the DNS, LDAP, NIS) is not made except through nscd.
+
 # EXAMPLES
 
     getent passwd root
     getent group 0 100
+
+Look up several keys; the status is 2 when any is missing, but the others are still printed:
+
+    getent passwd root nosuch; echo $?
+
+Read from the files only, ignoring any other source (`-s files`):
+
+    getent -s files passwd root
 
 # DIAGNOSTICS
 
@@ -79,6 +119,17 @@ Answers that glibc gets from a non-file source differ ("not found"). See docs/co
 # PERFORMANCE
 
 Measured on 2026-11-07 against glibc 2.43 getent (docs/benchmarks/2026-11-07.md): 0.08-0.23 of its cycles, wall 0.49-0.82. This is not equal work: ours reads the files only, glibc goes through NSS. The binary is about 7.7 times larger. One run per case on WSL2; differences within about 20% are noise.
+
+# TROUBLESHOOTING
+
+Status 2 for a key that exists
+: getent reads files and nscd only; a name that lives in LDAP or the DNS and that no cache daemon serves is "not found". Start nscd/nsncd, or use `getent` from glibc.
+
+Status 3
+: Enumeration (no key) is not supported for that database: `netgroup`; `getent hosts` and `getent passwd` do list. Give a key.
+
+Status 64
+: An invalid option; run `getent --usage`. Note this differs from the usage error of an unknown database, which is 1.
 
 # SEE ALSO
 

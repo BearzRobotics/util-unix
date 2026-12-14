@@ -45,6 +45,9 @@ Changes the permission bits of each FILE to MODE, or to those of RFILE with **--
 
 A word beginning with "-" made only of mode letters (for example `-w` or `-rwx`) is taken as the MODE operand.
 
+**--json-in**
+: Take the files from JSON records on standard input, one array or one object per line, as `ls --json` and `find -json` of util-core write them: each file is `path_bytes` if the record has it, else `path`; records with `"total":true` are skipped. Every record is checked first, and a bad one means nothing is changed; a `path` containing U+FFFD with no `path_bytes` is refused. No records, nothing to do. It cannot be combined with file operands. Nothing is read as JSON without this option. Not in GNU chmod.
+
 # OPERANDS
 
 *MODE*: required unless **--reference** is given. *FILE*: one or more paths; relative paths are resolved against the current directory. "--" ends option processing.
@@ -53,9 +56,6 @@ A word beginning with "-" made only of mode letters (for example `-w` or `-rwx`)
 
 Standard output: only with **-c** or **-v**, one line per file: `mode of NAME changed from 0640 (rw-r-----) to 0600 (rw-------)` or `mode of NAME retained as 0600 (rw-------)`; with **-v**, `NAME could not be accessed` for a path that could not be examined. Names are shell-quoted like GNU. Standard error: diagnostics.
 
---json-in
-: Take the files from JSON records on standard input, one array or one object per line, as `ls --json` and `find -json` of util-core write them: each file is `path_bytes` if the record has it, else `path`; records with `"total":true` are skipped. Every record is checked first, and a bad one means nothing is changed; a `path` containing U+FFFD with no `path_bytes` is refused. No records, nothing to do. It cannot be combined with file operands. Nothing is read as JSON without this option. Not in GNU chmod.
-
 # EXIT STATUS
 
 | Status | Meaning |
@@ -63,6 +63,18 @@ Standard output: only with **-c** or **-v**, one line per file: `mode of NAME ch
 | 0 | Success. |
 | 1 | Any failure, including a usage error. Processing continues with the next operand after an error on one of them. |
 
+
+# ENVIRONMENT
+
+**POSIXLY_CORRECT**
+: When set (to any value), option parsing stops at the first operand, so `chmod` treats a later `-x` as an operand; without it options may follow operands, as with GNU getopt.
+
+**LC_ALL**, **LC_CTYPE**, **LANG**
+: The first of these that is set and not empty decides whether file names in messages are written with their printable UTF-8 characters as they are (a locale whose character set is UTF-8) or byte by byte as `\303\251` escapes (any other locale, including C and POSIX).
+
+# FILES
+
+None; chmod reads no configuration or account files.
 
 # EXAMPLES
 
@@ -113,6 +125,20 @@ Mode changes are not applied to symbolic links themselves. SELinux, ACL and exte
 # PERFORMANCE
 
 Measured on 2026-11-07 against GNU chmod 9.7 (docs/benchmarks/2026-11-07.md): a recursive mode change over 10,000 files was within noise of GNU (wall 0.93-1.01, cycles 0.82-0.90, instructions 1.09-1.10 of GNU's); a single-file run used fewer cycles and instructions. The binary is about 4.5 times larger. One run per case on WSL2; differences within about 20% are noise.
+
+# TROUBLESHOOTING
+
+`chmod: invalid mode: 'X'`
+: MODE is neither octal nor a symbolic mode (`[ugoa]*([-+=]([rwxXst]*|[ugo]))+`). A mode that begins with `-` and is valid, such as `-w`, is accepted as a mode, as GNU chmod does (`chmod -w F`); to be unambiguous write `chmod a-w F` or put `--` before it. Status 1 for a bad mode; nothing is changed.
+
+`chmod: changing permissions of 'F': Operation not permitted`
+: Only the owner or root may change a mode. Status 1; other files are still processed.
+
+`it is dangerous to operate recursively on '/'`
+: Refused with **--preserve-root**; otherwise `chmod -R` of `/` is carried out. Prefer **--preserve-root** in scripts.
+
+Recovery after a wrong `chmod -R`
+: Modes are not recorded. Save them first, for example `find DIR -printf '%m %p\n' > modes.txt`, or use **--reference** with an intact copy.
 
 # SEE ALSO
 

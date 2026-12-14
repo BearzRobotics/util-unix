@@ -34,6 +34,18 @@ Option parsing stops at the first operand: everything from CONTEXT or COMMAND on
 | other | COMMAND's own status. |
 
 
+# ENVIRONMENT
+
+The environment of runcon is passed unchanged to COMMAND, which replaces runcon; no variable changes its own behavior.
+
+# FILES
+
+/proc/mounts, /sys/fs/selinux/
+: Used to detect a mounted selinuxfs.
+
+/proc/self/attr/current, /proc/self/attr/exec
+: The current context is read from the first; the next exec's context is written to the second.
+
 # EXAMPLES
 
     runcon
@@ -68,6 +80,17 @@ See docs/compatibility/runcon.md. Decision 0006 records why this command is here
 # PERFORMANCE
 
 Not applicable.
+
+# TROUBLESHOOTING
+
+`runcon: runcon may be used only on a SELinux kernel`
+: No SELinux policy is loaded. `sestatus` or `cat /sys/fs/selinux/enforce` tells. Status 125.
+
+`unconfined` printed by plain `runcon`
+: On a kernel that offers /proc/self/attr/current without SELinux (AppArmor) the attribute reads `unconfined`; the command only prints it and exits 0.
+
+`runcon: unable to set security context ...: Permission denied`
+: The policy forbids the transition from the current context. Look in the audit log (`ausearch -m avc -ts recent`). Status 125; COMMAND did not run.
 
 # SEE ALSO
 

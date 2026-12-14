@@ -35,13 +35,33 @@ One line on standard output; with **-A**, one a field.
 | Status | Meaning |
 |---|---|
 | 0 | Success. |
-| 1 | Any failure, including a usage error. Processing continues with the next operand after an error on one of them. |
+| 1 | Any failure, including a usage error (an operand, which uname does not take, or an unknown option). |
 
+
+# ENVIRONMENT
+
+**LC_ALL**, **LC_CTYPE**, **LANG**
+: The first of these that is set and not empty decides whether names in messages are written with their printable UTF-8 characters as they are (a locale whose character set is UTF-8) or byte by byte as `\303\251` escapes (any other locale, including C and POSIX).
+
+uname reads no other variable; the values come from uname(2), not from the environment.
+
+# FILES
+
+None; the fields come from the kernel through uname(2). On Redox they come from relibc.
 
 # EXAMPLES
 
     uname -sr
     uname -a
+
+Select a few fields as JSON for a script (keys are the field names; unselected fields are left out):
+
+    uname --json -sr
+    {"kernel_name":"Linux","kernel_release":"7.0.0-48-generic"}
+
+Print every field, one labeled line each:
+
+    uname -A
 
 # DIAGNOSTICS
 
@@ -72,6 +92,14 @@ See docs/compatibility/uname.md.
 # PERFORMANCE
 
 Dominated by process start-up. Measured on 2026-11-07 against GNU uname 9.7 (docs/benchmarks/2026-11-07.md): 0.17 of GNU's cycles, wall 0.81-0.84. The binary is about 7 times larger. One run per case on WSL2; differences within about 20% are noise.
+
+# TROUBLESHOOTING
+
+A field is `unknown`
+: `-p` and `-i` have no portable source and print `unknown` on a system that does not give them; **-a** then leaves them out. Ask for them explicitly (`uname -p`) to see the value.
+
+Status 1 after an operand
+: uname takes no operands; run `uname --help` for the option list.
 
 # SEE ALSO
 

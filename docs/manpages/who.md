@@ -10,6 +10,22 @@ who - show who is logged in
 
 Lists the login records in FILE (/var/log/wtmp is common). Without FILE it takes the first of: /var/run/utmp, if it has any record; the sessions of systemd-logind or elogind; and the terminals that processes are attached to, as /proc shows them. With ARG1 ARG2 (for example `am i`) it shows only the entry for the terminal on standard input.
 
+# SOURCES
+
+    who [FILE]
+       |
+       +-- FILE given ---------------------------> read FILE (utmp format)
+       |
+       +-- none: /var/run/utmp has a record? ----> use it
+       |            | no
+       |            v
+       +-- logind/elogind sessions found? -------> use /run/systemd/sessions
+                    | no
+                    v
+                use /proc: terminals that processes are attached to
+
+Where systemd is the init system, logind knows every login and /proc is not used. With elogind beside another init, only logins made through its PAM module are known, so the sessions and the /proc terminals are put together. On a musl system with dinit and no elogind, /proc alone is used.
+
 # OPTIONS
 
 **-a**, **--all**: **-b -d --login -p -r -t -T -u**.
@@ -46,10 +62,39 @@ Times are local, in the zone **TZ** selects: a zone name or file, or a POSIX rul
 | 1 | Usage error, unreadable FILE, or write error. |
 
 
+# ENVIRONMENT
+
+**LC_ALL**, **LC_TIME**, **LANG**
+: The first that is set decides the time format: `Nov  7 13:39` in the C and POSIX locales, `2025-11-07 13:39` otherwise.
+
+**TZ**
+: Time zone for the times shown: a zone name under /usr/share/zoneinfo, a file, or a POSIX rule such as `EST5EDT,M3.2.0,M11.1.0`. Unset: /etc/localtime. A malformed value gives UTC.
+
+**LC_ALL**, **LC_CTYPE**, **LANG**
+: The first of these that is set and not empty decides whether names in messages are written with their printable UTF-8 characters as they are (a locale whose character set is UTF-8) or byte by byte as `\303\251` escapes (any other locale, including C and POSIX).
+
+# FILES
+
+/var/run/utmp
+: The default record file, used when it holds at least one record. Pass another file (for example /var/log/wtmp) as FILE.
+
+/run/systemd/sessions, /run/systemd/system
+: The systemd-logind or elogind session records, used when there is no utmp record.
+
+/proc, /dev, /sys/dev/char
+: Last resort: terminals that processes are attached to, with their owners, and the message status of each terminal.
+
+/etc/localtime, /usr/share/zoneinfo
+: Time zone data.
+
 # EXAMPLES
 
     who
     who -aH /var/log/wtmp
+    who -q
+
+Count the logged-in users (a `# users=N` line follows the names):
+
     who -q
 
 # DIAGNOSTICS
@@ -81,6 +126,17 @@ The musl C library keeps no utmp, so a musl system has logind's sessions or /pro
 # PERFORMANCE
 
 Dominated by process start-up. Not benchmarked.
+
+# TROUBLESHOOTING
+
+Empty output on a system without utmp
+: Not an error. who falls back to logind sessions and then to /proc; if none lists a login the output is empty and the status 0. Try `who -a` and `who /var/log/wtmp`.
+
+A user is missing
+: A login that has no utmp record and no logind session is found only through /proc, which is consulted when there is no utmp record and either systemd is not the init system or elogind is beside another init. Under systemd-logind a login that logind does not know is not shown. Compare with `who -a`.
+
+Status 1 with FILE
+: FILE exists but cannot be read (permissions) or is not a utmp file. A missing or empty FILE is not an error and gives status 0.
 
 # SEE ALSO
 
