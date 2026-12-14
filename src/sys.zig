@@ -1044,7 +1044,6 @@ test "readToEnd stops at its limit and reports a failed read" {
     try std.testing.expectError(error.Sys, readToEnd(a, -1, &out, 9));
 }
 
-
 // ---------------------------------------------------------------------------
 // Redox. There is no raw system-call interface to use (relibc is the system
 // interface), so the same operations go through libc. `is_redox` is decided
@@ -1211,7 +1210,7 @@ const rx = struct {
     }
 
     fn kill(pid: i32, sig: u8) Error!void {
-        _ = try ok(c.kill(pid, @enumFromInt(sig)));
+        _ = try ok(c.kill(pid, @fromBackingInt(@intCast(sig))));
     }
 
     fn lockExclusive(fd: i32) Error!void {
@@ -1297,17 +1296,17 @@ const rx = struct {
 
     fn getrlimit(resource: u32) Error!Rlimit {
         var rl: c.rlimit = undefined;
-        _ = try ok(c.getrlimit(@enumFromInt(resource), &rl));
+        _ = try ok(c.getrlimit(@fromBackingInt(@intCast(resource)), &rl));
         return .{ .soft = rl.cur, .hard = rl.max };
     }
 
     fn setrlimit(resource: u32, l: Rlimit) Error!void {
         const rl: c.rlimit = .{ .cur = l.soft, .max = l.hard };
-        _ = try ok(c.setrlimit(@enumFromInt(resource), &rl));
+        _ = try ok(c.setrlimit(@fromBackingInt(@intCast(resource)), &rl));
     }
 
     fn trapHandler(sig: c.SIG) callconv(.c) void {
-        const n: usize = @intFromEnum(sig);
+        const n: usize = @backingInt(sig);
         if (n < nsig) {
             pending_flags[n].store(true, .seq_cst);
             any_pending.store(true, .seq_cst);
@@ -1331,13 +1330,13 @@ const rx = struct {
             .ignore => @ptrFromInt(1),
             .catch_flag => &self.trapHandler,
         });
-        return c.sigaction(@enumFromInt(sig), &act, null) == 0;
+        return c.sigaction(@fromBackingInt(@intCast(sig)), &act, null) == 0;
     }
 
     fn getSignal(sig: u8) SignalAction {
         if (sig == 0 or sig >= nsig or sig == 9 or sig == 19) return .default;
         var old: c.Sigaction = undefined;
-        if (c.sigaction(@enumFromInt(sig), null, &old) != 0) return .default;
+        if (c.sigaction(@fromBackingInt(@intCast(sig)), null, &old) != 0) return .default;
         const h = @intFromPtr(old.handler.handler);
         if (h == 0) return .default;
         if (h == 1) return .ignore;
@@ -1358,7 +1357,7 @@ const rx = struct {
     fn wakeOnChild() bool {
         if (self.getSignal(SIGCHLD) != .default) return false;
         const act = action(&self.wake);
-        return c.sigaction(@enumFromInt(SIGCHLD), &act, null) == 0;
+        return c.sigaction(@fromBackingInt(@intCast(SIGCHLD)), &act, null) == 0;
     }
 
     fn dieRestoring(sig: c.SIG) callconv(.c) void {
@@ -1375,7 +1374,7 @@ const rx = struct {
         for (fatal_signals) |sg| {
             if (self.getSignal(sg) != .default) continue;
             const act: c.Sigaction = .{ .handler = .{ .handler = &self.dieRestoring }, .mask = emptySet(), .flags = @intCast(c.SA.RESETHAND) };
-            guard.held[sg] = c.sigaction(@enumFromInt(sg), &act, null) == 0;
+            guard.held[sg] = c.sigaction(@fromBackingInt(@intCast(sg)), &act, null) == 0;
         }
     }
 
@@ -1383,7 +1382,7 @@ const rx = struct {
         for (fatal_signals) |sg| if (guard.held[sg]) {
             guard.held[sg] = false;
             var old: c.Sigaction = undefined;
-            if (c.sigaction(@enumFromInt(sg), null, &old) != 0) continue;
+            if (c.sigaction(@fromBackingInt(@intCast(sg)), null, &old) != 0) continue;
             if (old.handler.handler == &self.dieRestoring) _ = self.setSignal(sg, .default);
         };
     }

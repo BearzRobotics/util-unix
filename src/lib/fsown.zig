@@ -70,7 +70,7 @@ const redox = struct {
     const c = std.c;
 
     fn errnoError() Error {
-        return toError(@enumFromInt(c._errno().*));
+        return toError(@fromBackingInt(@intCast(c._errno().*)));
     }
 
     /// `name` as a NUL-terminated path in `buf`.

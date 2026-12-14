@@ -124,12 +124,12 @@ fn ioctl(fd: i32, request: u32, arg: usize) IoctlError!void {
 const FlagPair = struct { linux: u32, redox: u32 };
 
 const redox_iflags = [_]FlagPair{
-    .{ .linux = IGNBRK, .redox = 0o1 },    .{ .linux = BRKINT, .redox = 0o2 },
-    .{ .linux = IGNPAR, .redox = 0o4 },    .{ .linux = PARMRK, .redox = 0o10 },
-    .{ .linux = INPCK, .redox = 0o20 },    .{ .linux = ISTRIP, .redox = 0o40 },
-    .{ .linux = INLCR, .redox = 0o100 },   .{ .linux = IGNCR, .redox = 0o200 },
-    .{ .linux = ICRNL, .redox = 0o400 },   .{ .linux = IXON, .redox = 0o1000 },
-    .{ .linux = IXOFF, .redox = 0o2000 },  .{ .linux = IXANY, .redox = 0o4000 },
+    .{ .linux = IGNBRK, .redox = 0o1 },   .{ .linux = BRKINT, .redox = 0o2 },
+    .{ .linux = IGNPAR, .redox = 0o4 },   .{ .linux = PARMRK, .redox = 0o10 },
+    .{ .linux = INPCK, .redox = 0o20 },   .{ .linux = ISTRIP, .redox = 0o40 },
+    .{ .linux = INLCR, .redox = 0o100 },  .{ .linux = IGNCR, .redox = 0o200 },
+    .{ .linux = ICRNL, .redox = 0o400 },  .{ .linux = IXON, .redox = 0o1000 },
+    .{ .linux = IXOFF, .redox = 0o2000 }, .{ .linux = IXANY, .redox = 0o4000 },
 };
 const redox_oflags = [_]FlagPair{
     .{ .linux = OPOST, .redox = 0o1 },   .{ .linux = ONLCR, .redox = 0o2 },

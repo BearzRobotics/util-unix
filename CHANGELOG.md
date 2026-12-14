@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.8.1
+## 0.8.2
+
+(0.8.1 was tagged but never released: CI failed on `zig fmt --check`. 0.8.2 is the same content, formatted.)
 
 - Documentation audit: option references, ENVIRONMENT, FILES and TROUBLESHOOTING
   sections, diagrams, the common-behavior page and the `sh` option list; Redox

@@ -115,5 +115,5 @@ This program is free software; you can redistribute it and/or modify it under th
 
 # VERSION
 
-This manual describes util-unix 0.8.1 (see build.zig.zon).
+This manual describes util-unix 0.8.2 (see build.zig.zon).
 
