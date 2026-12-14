@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1
+
+- Documentation audit: option references, ENVIRONMENT, FILES and TROUBLESHOOTING
+  sections, diagrams, the common-behavior page and the `sh` option list; Redox
+  notes. No code changes.
+
 ## 0.8.0
 
 - `--json` (not in GNU) on `groups`, `getent`, `pinky` and `stty` (`-a`; `--json`
