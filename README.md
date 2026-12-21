@@ -6,13 +6,14 @@ command-line wrappers. Spec: `ai/SPECS.md`. Engineering rules: `ai/AGENTS.md`.
 Implemented: `chmod`, `chown`, `chgrp`, `getent`, `id`, `groups`, `tty`, `uname`
 (ownership: `docs/decisions/0005-unix-only-commands-belong-here.md`) and
 `stty`, `who`, `pinky`, `chcon`, `runcon`, `hostname`
-(`docs/decisions/0006-unix-commands-beyond-util-linux-and-raw-ioctl.md`) and
+(`docs/decisions/0006-unix-commands-beyond-util-linux-and-raw-ioctl.md`), `kill` and `uptime`
+(decision 0013, procps-ng as the reference) and
 `sh`, a POSIX shell for scripts and interactive use, with line editing, history and
 job control (decision 0009, `docs/manpages/sh.md`, `docs/sh-diagnostics.md`,
 `docs/posix-shell-differences.md`).
 Each command's compatibility record (`docs/compatibility/`) lists what was
 compared with the reference program and what was not; `runcon`'s transition and
-`pinky`'s short format are the unverified parts.
+`pinky`'s short format are the unverified parts. `uptime -p` deliberately differs from procps-ng 4.0.4, which prints wrong text for many uptimes (decision 0013).
 
 ## Build, test, benchmark
 

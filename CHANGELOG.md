@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- New commands `kill` and `uptime` (decision 0013; reference procps-ng 4.0.4).
+  `kill`: `-s`, `-SIGNAL`, `-q`, `-l`, `-L`, with clearer diagnostics than
+  procps; `-l` converts several operands and exit statuses above 128.
+  `uptime`: `-p`, `-s`, and `--json` (not in procps). `uptime -p` is correct
+  where procps-ng 4.0.4 prints wrong text for many uptimes (the cases are in
+  `docs/compatibility/uptime.md`). Description file `share/structured/uptime.json`.
+- `chmod`: when a mode given like an option (`-r`) is followed by a missing
+  file, a note says how the words were read (`chmod -r u+w DIR` is the slip for
+  `-R`: it removes read permission from DIR). stdout and status are GNU's.
+
 ## 0.8.2
 
 (0.8.1 was tagged but never released: CI failed on `zig fmt --check`. 0.8.2 is the same content, formatted.)

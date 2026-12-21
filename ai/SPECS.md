@@ -7,7 +7,7 @@ Scope: Unix/POSIX-specific system utilities
 util-unix is an independent collection of Unix-oriented system utilities written in Zig. It complements, but does not depend on, the portable Core Utils project.
 
 It also provides a POSIX shell, sh (section 16, decision 0009).
-Unlike Core Utils, util-unix targets operations whose useful semantics depend on Unix/POSIX facilities. It does not duplicate commands maintained by upstream util-linux, except the six that decision 0006 assigns to it (stty, who, pinky, chcon, runcon, hostname). The project is not required to run on Windows, and Linux-only utilities are permitted when their interfaces are explicitly identified.
+Unlike Core Utils, util-unix targets operations whose useful semantics depend on Unix/POSIX facilities. It does not duplicate commands maintained by upstream util-linux, except the eight that decisions 0006 and 0013 assign to it (stty, who, pinky, chcon, runcon, hostname, kill, uptime). The project is not required to run on Windows, and Linux-only utilities are permitted when their interfaces are explicitly identified.
 
 The project complements rather than replaces upstream util-linux. Its name does not imply affiliation with that project. Command ownership is determined by function and existing upstream maintenance, not historical GNU package boundaries.
 2. Goals
@@ -28,11 +28,12 @@ The project complements rather than replaces upstream util-linux. Its name does 
 - Hiding Linux-specific functionality behind misleading claims of universal POSIX support.
 - Requiring DKBuilder, DKDE, or a particular distribution.
 4. Scope and command classification
-A proposed command MUST be checked against the current upstream util-linux command inventory and the Core Utils project before implementation. Command names already maintained by util-linux are out of scope, even if they would otherwise fit util-unix's Unix-specific theme (decision 0006 makes an explicit exception for stty, who, pinky, chcon, runcon and hostname). Reevaluate ownership if an upstream project changes its inventory; do not assume this document is an exhaustive or permanent catalog.
+A proposed command MUST be checked against the current upstream util-linux command inventory and the Core Utils project before implementation. Command names already maintained by util-linux are out of scope, even if they would otherwise fit util-unix's Unix-specific theme (decisions 0006 and 0013 make an explicit exception for stty, who, pinky, chcon, runcon, hostname, kill and uptime). Reevaluate ownership if an upstream project changes its inventory; do not assume this document is an exhaustive or permanent catalog.
 Category	Scope	Examples for evaluation
 Unix identities and permissions	Unix ownership, group membership, and permission semantics not owned by util-linux	chmod, chown, chgrp, id, groups
 Unix account/database lookup	System databases and identity lookup	getent
 Terminal and OS identity	Unix-oriented commands not owned by util-linux or Core Utils	tty, uname, stty, hostname, who, pinky (decisions 0005, 0006)
+Processes and system state	Signals and the kernel's own account of the system (procps-ng is the reference)	kill, uptime (decision 0013)
 Security	SELinux contexts	chcon, runcon (decision 0006)
 Shell	A POSIX shell with interactive use (section 16)	sh (decision 0009)
 Account administration	Optional, security-sensitive scope; avoid duplicating established implementations without a documented reason	useradd, userdel, usermod (deferred)
@@ -40,7 +41,7 @@ Account administration	Optional, security-sensitive scope; avoid duplicating est
 
 These examples are candidates, not a commitment to implement them. A command also needs an explicit ownership decision and a useful, maintainable implementation scope.
 4.1 Relationship with upstream util-linux
-- util-unix MUST NOT intentionally duplicate commands maintained by upstream util-linux, except the six named in decision 0006 (stty, who, pinky, chcon, runcon, hostname), for which the maintainer lifted the rule because util-unix is not built as a util-linux companion.
+- util-unix MUST NOT intentionally duplicate commands maintained by upstream util-linux, except the eight named in decisions 0006 and 0013 (stty, who, pinky, chcon, runcon, hostname, kill, uptime), for which the maintainer lifted the rule because util-unix is not built as a util-linux companion.
 - util-unix MUST NOT duplicate commands assigned to the Core Utils project.
 - Before approving a command, check the upstream util-linux source or official command inventory, record the checked version/revision, and document its intended owner.
 - If a name conflicts with an existing command, resolve the conflict before implementation; an exception requires an explicit architectural decision and must not silently violate the no-overlap policy.
@@ -157,6 +158,8 @@ chcon	SELinux file contexts	Implemented — decision 0006
 runcon	SELinux process contexts	Implemented — decision 0006 (transition unverified; -c unsupported)
 sh	POSIX shell	Implemented — decision 0009 (section 16; Linux only)
 stty	Terminal settings	Implemented — decision 0006 (generic-termios architectures)
+kill	Signals	Implemented — decision 0013 (reference procps-ng 4.0.4; Linux)
+uptime	System uptime and load	Implemented — decision 0013 (reference procps-ng 4.0.4; -p corrected; Linux)
 who	Logged-in users	Implemented — decision 0006 (utmp file, not logind)
 useradd	Account management	Deferred — scope/security review; consider existing shadow utilities
 userdel	Account management	Deferred — scope/security review; consider existing shadow utilities
@@ -164,7 +167,7 @@ usermod	Account management	Deferred — scope/security review; consider existing
 
 
 13.1 Explicit exclusions: upstream util-linux
-The following are examples of excluded util-linux commands, not implementation candidates: arch, blkid, blockdev, chrt, dmesg, fdisk, findmnt, flock, fsck, kill, logger, login, losetup, lsblk, lscpu, lsmem, mount, mountpoint, nsenter, partx, prlimit, renice, sfdisk, setpriv, setsid, su, swapoff, swapon, taskset, umount, unshare, and wipefs.
+The following are examples of excluded util-linux commands, not implementation candidates (kill was removed from this list by decision 0013): arch, blkid, blockdev, chrt, dmesg, fdisk, findmnt, flock, fsck, logger, login, losetup, lsblk, lscpu, lsmem, mount, mountpoint, nsenter, partx, prlimit, renice, sfdisk, setpriv, setsid, su, swapoff, swapon, taskset, umount, unshare, and wipefs.
 
 This exclusion list is illustrative and MUST NOT substitute for checking the current upstream inventory. Additional commands owned by util-linux are excluded even if not named here.
 14. Open design decisions

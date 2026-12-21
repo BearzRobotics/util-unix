@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "command": "uptime",
+  "identify": [
+    "--json"
+  ],
+  "json_args": [
+    "--json"
+  ],
+  "shape": "map",
+  "columns": [
+    "time",
+    "since",
+    "up",
+    "users",
+    "load"
+  ],
+  "types": {
+    "time": "epoch_seconds",
+    "since": "epoch_seconds"
+  }
+}

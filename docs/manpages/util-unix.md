@@ -52,6 +52,7 @@ Install links so the commands can be used by name:
 | uname(1), hostname(1) | system and host names |
 | tty(1), stty(1) | terminal name and settings |
 | getent(1) | entries of the administrative databases (passwd, group, hosts, ...) |
+| kill(1), uptime(1) | send a signal to a process; how long the system has been up, who is on, the load |
 | sh(1) | a POSIX shell, with a script checker and diagnostics catalog |
 
 # DISPATCH

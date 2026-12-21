@@ -8,7 +8,8 @@ with every structural change.
 - Commands implemented: `chmod`, `chown`, `chgrp`, `getent`, `id`, `groups`,
   `tty`, `uname` (why these belong here: decision 0005) and `stty`,
   `who`, `pinky`, `chcon`, `runcon`, `hostname` (decision 0006, which
-  also lifts the SPEC rule against commands that util-linux or procps ship), and
+  also lifts the SPEC rule against commands that util-linux or procps ship),
+  `kill` and `uptime` (decision 0013) and
   the POSIX shell `sh` (decision 0009, SPECS 16; see "The shell" below).
 - Shape: a reusable library module, `util_unix`, plus thin command wrappers
   (decision 0002). DKDE and other Zig projects import the module; the
@@ -34,6 +35,8 @@ src/
     proc.zig         credentials, umask, uname(2) (decision 0003)
     uname.zig        uname field selection and output
     tty.zig          is-a-terminal and terminal name
+    kill.zig         signal names and numbers, PID parsing, sending (decision 0013)
+    uptime.zig       /proc/uptime and /proc/loadavg formats: line, -p, -s, JSON
     getent.zig       getent databases (files backend)
     hostname.zig     sethostname(2), /etc/hosts lookup, host-name file parsing
     utmp.zig         the Linux 384-byte utmp record

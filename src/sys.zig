@@ -466,6 +466,28 @@ pub fn kill(pid: i32, sig: u8) Error!void {
     _ = try check(linux.kill(pid, @fromBackingInt(@intCast(sig))));
 }
 
+/// Send `sig` to `pid` with the integer `value` attached (what sigqueue(3)
+/// does, as rt_sigqueueinfo(2) with si_code SI_QUEUE). Linux only; elsewhere
+/// ENOSYS.
+pub fn sigqueue(pid: i32, sig: u8, value: i32) Error!void {
+    if (comptime !is_linux) return nosys();
+    // struct siginfo: si_signo, si_errno, si_code, then (after padding on
+    // 64-bit) a union that begins with si_pid, si_uid, then si_value.
+    var info: [128]u8 = @splat(0);
+    const union_at: usize = if (@sizeOf(usize) == 8) 16 else 12;
+    const put = struct {
+        fn at(buf: []u8, off: usize, v: i32) void {
+            std.mem.writeInt(i32, buf[off..][0..4], v, builtin.cpu.arch.endian());
+        }
+    }.at;
+    put(&info, 0, sig);
+    put(&info, 8, -1); // SI_QUEUE
+    put(&info, union_at, getpid());
+    put(&info, union_at + 4, @bitCast(linux.getuid()));
+    put(&info, union_at + 8, value);
+    _ = try check(linux.syscall3(.rt_sigqueueinfo, @as(usize, @bitCast(@as(isize, pid))), sig, @intFromPtr(&info)));
+}
+
 /// flock(2) LOCK_EX: wait for the file's exclusive lock; closing releases it.
 pub fn lockExclusive(fd: i32) Error!void {
     if (comptime is_redox) return rx.lockExclusive(fd);

@@ -27,6 +27,8 @@ pub const tty = @import("lib/tty.zig");
 pub const identity = @import("lib/identity.zig");
 pub const chmod = @import("lib/chmod.zig");
 pub const hostname = @import("lib/hostname.zig");
+pub const kill = @import("lib/kill.zig");
+pub const uptime = @import("lib/uptime.zig");
 pub const netaddr = @import("lib/netaddr.zig");
 pub const localtime = @import("lib/localtime.zig");
 pub const pinky = @import("lib/pinky.zig");
@@ -58,6 +60,8 @@ test {
     _ = identity;
     _ = chmod;
     _ = hostname;
+    _ = kill;
+    _ = uptime;
     _ = netaddr;
     _ = localtime;
     _ = pinky;

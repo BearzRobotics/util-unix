@@ -10,7 +10,7 @@ const std = @import("std");
 const cli = @import("cli.zig");
 
 /// Every command this source tree knows about.
-pub const all = [_][]const u8{ "chmod", "chown", "chgrp", "getent", "id", "groups", "tty", "uname", "hostname", "who", "pinky", "stty", "chcon", "runcon", "sh" };
+pub const all = [_][]const u8{ "chmod", "chown", "chgrp", "getent", "id", "groups", "tty", "uname", "hostname", "who", "pinky", "stty", "chcon", "runcon", "sh", "kill", "uptime" };
 
 /// Command source files, keyed by command name. @import needs a string
 /// literal, so each command is listed here explicitly. Importing a file only
@@ -32,6 +32,8 @@ pub const modules = .{
     .chcon = @import("commands/chcon.zig"),
     .runcon = @import("commands/runcon.zig"),
     .sh = @import("commands/sh.zig"),
+    .kill = @import("commands/kill.zig"),
+    .uptime = @import("commands/uptime.zig"),
 };
 
 /// Frontend for a command known at comptime.
