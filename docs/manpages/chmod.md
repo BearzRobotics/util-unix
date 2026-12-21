@@ -100,6 +100,9 @@ Copy the mode of one file onto another:
 
 `chmod: 'F': new permissions are r--r--r--, not ---------`: the umask kept bits that a mode given like an option (`chmod -w f`) asked to clear; the exit status is 1.
 
+`chmod: note: '-r' was read as a MODE, not as an option (for recursion use -R)`
+: Printed after a `cannot access` message when MODE was given where options go (`-r`, `-w`, `-x`, ...) and a named file does not exist. `chmod -r u+w DIR` is a common slip for `chmod -R u+w DIR`: the lowercase `-r` means "remove read permission", so `u+w` is taken as a file name and DIR **loses read permission**. The note says how the words were read. It is not printed with **-f**.
+
 # SECURITY CONSIDERATIONS
 
 Changing modes can expose or lock out files; **-R** on a wrong operand is hard to undo. **--preserve-root** guards "/". The walk works relative to open directories and opens each one without following a link it did not find there: a subdirectory replaced during the walk, by a symbolic link or by another directory, is reported and not entered. This does not cover the operand's own path, or the links **-L** is asked to follow. No privileges are needed beyond owning the files (or CAP_FOWNER).
@@ -107,9 +110,6 @@ Changing modes can expose or lock out files; **-R** on a wrong operand is hard t
 # CONCURRENCY AND ATOMICITY
 
 Not atomic across files: files changed before an error stay changed. The umask is read once at start-up (it has no query call; see decision 0003).
-
-`chmod: note: '-r' was read as a MODE, not as an option (for recursion use -R)`
-: Printed after a `cannot access` message when MODE was given where options go (`-r`, `-w`, `-x`, ...) and a named file does not exist. `chmod -r u+w DIR` is a common slip for `chmod -R u+w DIR`: the lowercase `-r` means "remove read permission", so `u+w` is taken as a file name and DIR **loses read permission**. The note says how the words were read. It is not printed with **-f**.
 
 # DIFFERENCES FROM GNU
 
