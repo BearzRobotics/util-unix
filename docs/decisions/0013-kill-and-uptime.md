@@ -35,9 +35,9 @@ is a different program with the same name and was not compared.
      uptime is. The standard line, `-s` and the load format are procps's
      byte for byte. This goes beyond decision 0008 (which keeps stdout); the
      reason is that the reference's output is wrong, not merely terse, and a
-     program copying it would pass the bug on. Flagged to the maintainer for
-     review (the alternative is to copy procps's output exactly; the cases are
-     in `test/test_uptime.sh`, "where procps 4.0.4 is wrong").
+     program copying it would pass the bug on. Confirmed by the maintainer on
+     2026-12-21: the deviations stay and are documented (the cases are in
+     `test/test_uptime.sh`, "where procps 4.0.4 is wrong").
    - Everything else that differs is listed in each command's compatibility
      record and man page.
 4. `uptime --json` (decision 0007, conventions): one object, since the output
