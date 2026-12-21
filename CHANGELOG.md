@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.0
 
 - New commands `kill` and `uptime` (decision 0013; reference procps-ng 4.0.4).
   `kill`: `-s`, `-SIGNAL`, `-q`, `-l`, `-L`, with clearer diagnostics than
