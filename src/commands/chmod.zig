@@ -194,6 +194,15 @@ pub fn main(ctx: cli.Context) u8 {
         cli.writeError(ctx, e);
         status = 1;
     }
+    // Decision 0008: "chmod -r u+w DIR" (meant -R) takes "-r" as the MODE
+    // (remove read permission) and "u+w" as a file name. GNU says only
+    // "cannot access 'u+w'"; say how the words were read. stdout and the
+    // exit status are GNU's.
+    if (rep.not_found and option_mode.items.len > 0 and !json_in)
+        cli.warn(ctx, "note: {f} was read as a MODE, not as an option{s}", .{
+            cli.quoteaf(option_mode.items),
+            if (std.mem.eql(u8, option_mode.items, "-r")) " (for recursion use -R)" else "",
+        });
     return status;
 }
 
@@ -202,6 +211,8 @@ pub fn main(ctx: cli.Context) u8 {
 const Reporter = struct {
     ctx: cli.Context,
     write_error: ?anyerror = null,
+    /// A "cannot access" for a name that does not exist was reported.
+    not_found: bool = false,
 
     fn on(context: ?*anyopaque, ev: cm.Event) void {
         const r: *Reporter = @ptrCast(@alignCast(context.?));
@@ -224,7 +235,12 @@ const Reporter = struct {
             .problem => |p| {
                 const cause = if (p.cause) |c| cli.errText(c) else "";
                 switch (p.kind) {
-                    .cannot_access => cli.warn(ctx, "cannot access {f}: {s}", .{ cli.quoteaf(p.path), cause }),
+                    .cannot_access => {
+                        cli.warn(ctx, "cannot access {f}: {s}", .{ cli.quoteaf(p.path), cause });
+                        if (p.cause) |c| if (c == error.FileNotFound) {
+                            r.not_found = true;
+                        };
+                    },
                     .cannot_dereference => cli.warn(ctx, "cannot dereference {f}: {s}", .{ cli.quoteaf(p.path), cause }),
                     .dangling_symlink => cli.warn(ctx, "cannot operate on dangling symlink {f}", .{cli.quoteaf(p.path)}),
                     .changing_permissions => cli.warn(ctx, "changing permissions of {f}: {s}", .{ cli.quoteaf(p.path), cause }),

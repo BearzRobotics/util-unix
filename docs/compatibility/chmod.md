@@ -31,6 +31,10 @@ All options of GNU chmod 9.7. Differential-tested: octal and symbolic modes (inc
 5. **A symbolic link that is not followed** is left alone, as in GNU, since Linux cannot change a link's own mode; `-v` reports it. `-h` does not stop `-R` walking through a link to a directory where `-H` or `-L` says to.
 6. **`-P` without `-R` is ignored**, like `-H` and `-L`. GNU 9.7 instead reads the mode of the symbolic link itself (0777), computes the new mode from that and applies it to the target, so `chmod -P u+x l` leaves a 0666 target at 0777 (observed with strace, 2026-11-25). We compute the new mode from the target.
 
+## Extensions
+
+- Diagnostic (decision 0008): when MODE was given where options go (`-r`, `-w`, ...) and an operand does not exist, a second line `chmod: note: '-r' was read as a MODE, not as an option (for recursion use -R)` follows the `cannot access` line (the `-R` hint only for `-r`). It is not printed with `-f`. stdout and exit status are GNU's. `norm_err` in `test/testlib.sh` drops the line before comparing with GNU; `test/test_chmod.sh` ("Note" section) checks the wording. Also in the man page, DIFFERENCES FROM GNU.
+
 ## Platforms
 
 Linux only so far (tested on 6.18, WSL2, against the reference binary named

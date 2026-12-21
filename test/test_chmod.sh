@@ -221,6 +221,27 @@ for n in 'caf\303\251' 'a b \303\251' '\303\251'"'"'q' '\346\227\245\346\234\254
     if [ "$x" = "$y" ]; then PASS=$((PASS + 1)); echo "PASS UTF-8 locale name: $n"
     else FAIL=$((FAIL + 1)); echo "FAIL UTF-8 locale name: $n"; echo "     GNU : $x"; echo "     OURS: $y"; fi
 done
+# decision 0008: the note after "cannot access" when an option-style mode was
+# used; GNU prints no note, everything else is compared with GNU's
+printf "\n[ Note: a mode given like an option ]\n"
+run_tree "-r u+w d (meant -R)"     "$S" -r u+w d
+run_tree "-w missing file"         "$S" -w nofile
+run_tree "-f -r u+w d: quiet"      "$S" -f -r u+w d
+nd="$(mktemp -d)"
+check_note() { # description, expected stderr, args...
+    description="$1"; want="$2"; shift 2
+    got="$(cd "$nd" && "$BIN_DIR/chmod" "$@" 2>&1 >/dev/null | sed 's#^[^ ]*/chmod:#chmod:#')"
+    if [ "$got" = "$want" ]; then PASS=$((PASS + 1)); echo "PASS $description"
+    else FAIL=$((FAIL + 1)); echo "FAIL $description"; echo "     WANT: $want"; echo "     GOT : $got"; fi
+}
+check_note "note for -r" "chmod: cannot access 'u+w': No such file or directory
+chmod: cannot access 'dir': No such file or directory
+chmod: note: '-r' was read as a MODE, not as an option (for recursion use -R)" -r u+w dir
+check_note "note for -w" "chmod: cannot access 'nofile': No such file or directory
+chmod: note: '-w' was read as a MODE, not as an option" -w nofile
+check_note "no note for a plain mode" "chmod: cannot access 'nofile': No such file or directory" u+w nofile
+check_note "no note when -f" "" -f -r nofile
+rm -rf "$nd"
 # with POSIXLY_CORRECT, what follows the first operand is not an option
 POSIXLY_CORRECT=1; export POSIXLY_CORRECT
 run_tree "POSIXLY_CORRECT: -v after MODE is a file" ': > f; : > ./-v; chmod 666 f ./-v' 600 f -v

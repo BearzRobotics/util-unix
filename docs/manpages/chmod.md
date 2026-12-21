@@ -108,6 +108,13 @@ Changing modes can expose or lock out files; **-R** on a wrong operand is hard t
 
 Not atomic across files: files changed before an error stay changed. The umask is read once at start-up (it has no query call; see decision 0003).
 
+`chmod: note: '-r' was read as a MODE, not as an option (for recursion use -R)`
+: Printed after a `cannot access` message when MODE was given where options go (`-r`, `-w`, `-x`, ...) and a named file does not exist. `chmod -r u+w DIR` is a common slip for `chmod -R u+w DIR`: the lowercase `-r` means "remove read permission", so `u+w` is taken as a file name and DIR **loses read permission**. The note says how the words were read. It is not printed with **-f**.
+
+# DIFFERENCES FROM GNU
+
+Diagnostic (decision 0008): the note above. GNU prints only the `cannot access` line. stdout and the exit status are GNU's.
+
 # COMPATIBILITY
 
 Platforms
@@ -127,6 +134,9 @@ Mode changes are not applied to symbolic links themselves. SELinux, ACL and exte
 Measured on 2026-11-07 against GNU chmod 9.7 (docs/benchmarks/2026-11-07.md): a recursive mode change over 10,000 files was within noise of GNU (wall 0.93-1.01, cycles 0.82-0.90, instructions 1.09-1.10 of GNU's); a single-file run used fewer cycles and instructions. The binary is about 4.5 times larger. One run per case on WSL2; differences within about 20% are noise.
 
 # TROUBLESHOOTING
+
+`chmod: cannot access 'u+w': No such file or directory`, followed by the note about `-r`
+: You wrote `-r` (lowercase) for `-R`. `-r` is a mode, "remove read permission from everyone", and it was applied to the directory you named. Undo it with `chmod a+r DIR`, then run `chmod -R u+w DIR`.
 
 `chmod: invalid mode: 'X'`
 : MODE is neither octal nor a symbolic mode (`[ugoa]*([-+=]([rwxXst]*|[ugo]))+`). A mode that begins with `-` and is valid, such as `-w`, is accepted as a mode, as GNU chmod does (`chmod -w F`); to be unambiguous write `chmod a-w F` or put `--` before it. Status 1 for a bad mode; nothing is changed.
