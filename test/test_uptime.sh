@@ -25,7 +25,12 @@ printf 'CLASS=greeter\nSTATE=active\nUSER=gdm\nLEADER=11\n' > "$FIX/two/7"
 fixture() {
     echo "$1 1.00" > "$FIX/uptime"
     echo "$2 1/1 1" > "$FIX/loadavg"
-    SANDBOX="bwrap --ro-bind / / --dev /dev --proc /proc --ro-bind $FIX/uptime /proc/uptime --ro-bind $FIX/loadavg /proc/loadavg --bind $FIX/$3 /run/systemd/sessions"
+    SANDBOX="bwrap --ro-bind / / --dev /dev --proc /proc --ro-bind $FIX/uptime /proc/uptime --ro-bind $FIX/loadavg /proc/loadavg --tmpfs /run --dir /run/systemd/system --bind $FIX/$3 /run/systemd/sessions"
+}
+# a sandbox that cannot start would make both programs print nothing and agree
+sandbox_works() {
+    fixture 1.00 "0.00 0.00 0.00" none
+    $SANDBOX true 2>/dev/null
 }
 mask() { sed 's/^ [0-9][0-9]:[0-9][0-9]:[0-9][0-9] / HH:MM:SS /'; }
 
@@ -54,6 +59,8 @@ head1() { # description, expected first line, args...
     if [ "$got" = "$want" ]; then PASS=$((PASS + 1)); echo "PASS $description"
     else FAIL=$((FAIL + 1)); echo "FAIL $description"; echo "     WANT: $want"; echo "     GOT : $got"; fi
 }
+
+sandbox_works || { FAIL=$((FAIL + 1)); echo "FAIL the bubblewrap fixtures cannot start here"; print_summary; exit 1; }
 
 printf "\n[ The standard line ]\n"
 for s in 0.00 0.99 59.99 60.00 61.00 3599.50 3600.00 3660.00 7322.00 43200.00 86399.99 86400.00 86460.00 90000.00 172800.00 604800.00 700000.00 31536000.00 99999999.00; do
