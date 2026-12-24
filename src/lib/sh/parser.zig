@@ -958,7 +958,7 @@ pub const Parser = struct {
         self.pos += 1;
         var text: std.ArrayList(u8) = .empty;
         while (true) {
-            const c = self.cur() orelse return self.failOpen(.unterminated_quote, "`", boff, bline, "Syntax error: Unterminated quoted string", .{});
+            const c = self.cur() orelse return self.failOpen(.unterminated_quote, "`", boff, bline, "Syntax error: EOF in backquote substitution", .{});
             if (c == '`') break;
             if (c == '\\' and self.at(1) == '\n') {
                 // backslash-newline is a continuation, also inside quotes
@@ -967,7 +967,7 @@ pub const Parser = struct {
                 continue;
             }
             if (c == '\\') {
-                const n = self.at(1) orelse return self.failOpen(.unterminated_quote, "`", boff, bline, "Syntax error: Unterminated quoted string", .{});
+                const n = self.at(1) orelse return self.failOpen(.unterminated_quote, "`", boff, bline, "Syntax error: EOF in backquote substitution", .{});
                 if (n == '$' or n == '`' or n == '\\' or (in_dq and n == '"')) {
                     try text.append(a, n);
                     self.pos += 2;
@@ -1192,17 +1192,12 @@ pub const Parser = struct {
     fn parsePipeline(self: *Parser) Error!*const Node {
         var t = try self.peek();
         var negate = false;
-        while (true) {
-            switch (t.tag) {
-                .word => |w| if (lexer.reservedOf(w) == .bang) {
-                    _ = try self.next();
-                    negate = !negate;
-                    t = try self.peek();
-                    continue;
-                },
-                else => {},
-            }
-            break;
+        // one `!` only (XCU 2.10.2; dash)
+        if (t.tag == .word and lexer.reservedOf(t.tag.word) == .bang) {
+            _ = try self.next();
+            negate = true;
+            t = try self.peek();
+            if (t.tag == .word and lexer.reservedOf(t.tag.word) == .bang) return self.unexpected(t, null);
         }
         const line = t.line;
         const first = try self.parseCommand();
@@ -1442,17 +1437,18 @@ pub const Parser = struct {
         // the name may come from an alias when the one for `for` ended in a blank
         try self.aliasPending();
         const nt = try self.next();
-        const name = switch (nt.tag) {
-            .word => |w| blk: {
+        const name = blk: {
+            if (nt.tag == .word) {
+                const w = nt.tag.word;
                 if (w.len == 1 and w[0] == .text and lexer.isName(w[0].text)) break :blk w[0].text;
-                const e = self.failK(.bad_for_variable, "Syntax error: Bad for loop variable", .{});
+            }
+            // dash says this of whatever is not a name, the end of input too
+            const e = self.failK(.bad_for_variable, "Syntax error: Bad for loop variable", .{});
                 self.diag.token = self.src[nt.start..nt.end];
                 self.diag.line = nt.line;
                 self.diag.col = self.colOf(nt.start);
                 self.diag.end_col = self.colOf(nt.end);
                 return e;
-            },
-            else => return self.unexpected(nt, null),
         };
         try self.skipNewlines();
         var words: ?[]const ast.Word = null;
@@ -1475,7 +1471,7 @@ pub const Parser = struct {
                         _ = try self.next();
                         break;
                     },
-                    else => return self.unexpected(t, "do"),
+                    else => return self.unexpected(t, if (t.tag == .eof) null else "do"),
                 }
             }
             words = try list.toOwnedSlice(self.a);
@@ -1498,7 +1494,13 @@ pub const Parser = struct {
         const wt = try self.next();
         const word = switch (wt.tag) {
             .word => |w| w,
-            else => return self.unexpected(wt, null),
+            // dash does not quote "word" here: it names a kind of token
+            else => {
+                const e = self.unexpected(wt, null);
+                var nb: [32]u8 = undefined;
+                self.diag.len = diagmod.bounded(&self.diag.buf, "Syntax error: {s} unexpected (expecting word)", .{tokenName(wt.tag, &nb)}).len;
+                return e;
+            },
         };
         try self.skipNewlines();
         try self.expectReserved(.kw_in);
@@ -1518,7 +1520,7 @@ pub const Parser = struct {
             while (true) {
                 switch (t.tag) {
                     .word => |w| try pats.append(self.a, w),
-                    else => return self.unexpected(t, if (pats.items.len == 0) "esac" else ")"),
+                    else => return self.unexpected(t, ")"),
                 }
                 try self.aliasPending();
                 t = try self.next();
