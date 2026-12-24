@@ -25,7 +25,7 @@ All options of GNU tty 9.7. The host tests never have a terminal on standard inp
 ## Deliberate deviations and gaps
 
 1. **Terminal name through /proc.** The name comes from `/proc/self/fd/0`, not a ttyname(3) search of /dev. Without /proc a terminal is reported as "not a tty".
-2. **Compared with busybox, not GNU,** for the terminal-present path, because the VM has no GNU tty. The names and statuses agreed in the VM; a run against GNU's tty on a terminal has not been made.
+2. **Terminal path compared on a pseudo-terminal** with GNU tty 9.7 (2026-12-24): names, statuses and messages agreed for no option, `-s`, `--silent`, `--quiet` and the usage errors.
 
 ## Platforms
 
