@@ -1,4 +1,3 @@
-BUG	oils	arith.test.sh	Dynamic parsing on empty string
 BUG	oils	assign.test.sh	redirect after declare -p
 BUG	oils	ble-features.test.sh	[compat_array] ${arr} is ${arr[0]}
 BUG	oils	ble-features.test.sh	[compat_array] scalar write to arrays
@@ -12,13 +11,9 @@ BUG	oils	builtin-meta-assign.test.sh	command local
 BUG	oils	builtin-set.test.sh	'set' and 'eval' round trip
 BUG	oils	builtin-umask.test.sh	usage: empty input, space input
 BUG	oils	builtin-umask.test.sh	umask with too many arguments (i.e. extra spaces)
-BUG	oils	builtin-umask.test.sh	umask t perm
 BUG	oils	builtin-umask.test.sh	umask permcopy running value
-BUG	oils	builtin-vars.test.sh	local after readonly
 BUG	oils	command-parsing.test.sh	Prefix env on assignment
 BUG	oils	glob.test.sh	Glob of negated unescaped [[] and []]
-BUG	oils	here-doc.test.sh	Here doc with bad var delimiter
-BUG	oils	nul-bytes.test.sh	Compare \x00 byte versus \x01 byte - read builtin
 BUG	oils	quote.test.sh	$''
 BUG	oils	quote.test.sh	$'' with quotes
 BUG	oils	quote.test.sh	$'' with newlines
