@@ -40,6 +40,7 @@ are from util-core decision 0002 and util-unix decision 0003.
 | 27 | **sh:** `wait4` with `WUNTRACED`/`WCONTINUED`/`WNOHANG`, decoding stopped and continued states | `Child.wait` has no stopped/continued states (row 12) | `sys.waitpidFlags`, `statusStopSignal`, `statusContinued`, `statusCoreDumped` | `process.waitAny(flags)` returning a `Term` with `.stopped`, `.continued` |
 | 28 | **sh:** wait for input with a timeout (ESC versus escape sequence, `TMOUT`), terminal size, `SIGWINCH` | `File.readStreaming` blocks; no timeout (row 14) | `sys.pollIn`, `sys.winsize` | `File.readTimeout`, `File.terminalSize` (row 6) |
 | 29 | **kill:** send a signal with an integer value attached (`sigqueue`: `rt_sigqueueinfo` with `SI_QUEUE`) | none; `Io.Signal.send` (row 24) has no value | `sys.sigqueue` (Linux only, 64- and 32-bit `siginfo` layouts) | `Io.Signal.send(pid, sig, value)` |
+| 30 | **stty:** open a terminal device without waiting for carrier (`O_NONBLOCK`), then make the descriptor blocking | `openFile` has no such flag | `sys.open` with `.nonblock`, `sys.setBlocking` (approved by the maintainer 2026-12-24) | `OpenFileOptions.nonblocking` |
 
 When you hit a new exception: add a function to `sys.zig`, a row here, and a row
 in the decision it belongs to. Do not call `std.posix`/`std.os` from a command or

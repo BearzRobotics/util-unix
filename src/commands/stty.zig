@@ -4,9 +4,9 @@
 //! References: GNU coreutils 9.7 "stty invocation"; POSIX.1-2024 stty. Exit
 //! status 0 on success, 1 on any error (usage and system errors alike).
 //!
-//! Deviations: the terminal device named with -F is opened blocking (GNU opens
-//! it with O_NONBLOCK), so a modem line that is waiting for carrier blocks the
-//! open. See docs/compatibility/stty.md.
+//! The device named with -F is opened with O_NONBLOCK, as GNU does, so that a
+//! modem line waiting for carrier does not hold up the open (std.Io has no such
+//! flag: docs/std-io-gaps.md). Deviations: docs/compatibility/stty.md.
 
 const std = @import("std");
 const Io = std.Io;
@@ -62,15 +62,18 @@ pub fn main(ctx: cli.Context) u8 {
     if (!parseSettings(ctx, settings.items, &ops)) return 1;
 
     const name: []const u8 = args.device orelse "standard input";
-    var file: ?Io.File = null;
-    defer if (file) |f| f.close(ctx.io);
+    var device: ?i32 = null;
+    defer if (device) |d| uu.sys.close(d);
     if (args.device) |path| {
-        file = Io.Dir.cwd().openFile(ctx.io, path, .{}) catch |e| {
-            cli.warn(ctx, "{f}: {s}", .{ cli.quotef(path), cli.errText(e) });
+        const opened = uu.sys.open(path, .{ .nonblock = true, .cloexec = true }, 0) catch {
+            cli.warn(ctx, "{f}: {s}", .{ cli.quotef(path), uu.sys.strerror(uu.sys.errno()) });
             return 1;
         };
+        device = opened;
+        // only the open was not to wait
+        _ = uu.sys.setBlocking(opened);
     }
-    const fd: i32 = if (file) |f| f.handle else Io.File.stdin().handle;
+    const fd: i32 = device orelse Io.File.stdin().handle;
 
     var term = st.getTermios(fd) catch |e| return deviceError(ctx, name, e);
 

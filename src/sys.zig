@@ -193,6 +193,8 @@ pub const OpenFlags = struct {
     append: bool = false,
     cloexec: bool = false,
     directory: bool = false,
+    /// Do not wait in `open` (a terminal line without carrier).
+    nonblock: bool = false,
 };
 
 /// open(2). `read` and `write` select O_RDONLY, O_WRONLY or O_RDWR.
@@ -209,6 +211,7 @@ pub fn open(path: []const u8, f: OpenFlags, mode: u32) Error!i32 {
         .APPEND = f.append,
         .CLOEXEC = f.cloexec,
         .DIRECTORY = f.directory,
+        .NONBLOCK = f.nonblock,
     };
     while (true) {
         const r = linux.openat(linux.AT.FDCWD, p, o, @intCast(mode));

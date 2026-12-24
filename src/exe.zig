@@ -10,9 +10,11 @@ const sys = @import("util_unix").sys;
 const commands = @import("commands.zig");
 
 // Release builds drop the stack-trace machinery (about 6 KB per binary) and
-// keep the panic message; Debug builds keep the full std behaviour.
+// keep the panic message; Debug builds keep the full std behaviour, except
+// that the shell has no crash handler: sent SIGSEGV, SIGBUS, SIGILL or SIGFPE
+// (`kill -s SEGV $$`) it dies by that signal, as dash does.
 pub const std_options: std.Options = .{
-    .enable_segfault_handler = builtin.mode == .debug and std.debug.have_segfault_handling_support,
+    .enable_segfault_handler = builtin.mode == .debug and std.debug.have_segfault_handling_support and !std.mem.eql(u8, options.command, "sh"),
     .signal_stack_size = if (builtin.mode == .debug) 1 << 18 else null,
     .allow_stack_tracing = builtin.mode == .debug,
 };

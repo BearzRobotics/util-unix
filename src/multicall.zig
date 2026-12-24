@@ -16,9 +16,11 @@ const commands = @import("commands.zig");
 const enabled = options.commands;
 
 // Release builds drop the stack-trace machinery (about 6 KB per binary) and
-// keep the panic message; Debug builds keep the full std behaviour.
+// keep the panic message; Debug builds keep the full std behaviour, except
+// the crash handler: this binary holds the shell, which must die by a signal
+// sent to it (see exe.zig).
 pub const std_options: std.Options = .{
-    .enable_segfault_handler = builtin.mode == .debug and std.debug.have_segfault_handling_support,
+    .enable_segfault_handler = false,
     .signal_stack_size = if (builtin.mode == .debug) 1 << 18 else null,
     .allow_stack_tracing = builtin.mode == .debug,
 };

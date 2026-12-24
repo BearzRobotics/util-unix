@@ -21,7 +21,7 @@ Everything in GNU stty 9.7's help on Linux: `-a`/`--all`, `-g`/`--save` and rest
 
 1. **A pseudo-terminal ignores some requests** (it keeps 8 data bits, no parity and the receiver on). For `parenb`, `-cread`, `cs5`, `cs6`, `cs7`, `evenp`, `oddp`, `parity`, `-pass8` and `-litout` both programs fail with status 1 and print the same standard output, but the error text differs: GNU on glibc reports "Invalid argument" when nothing at all changed and "unable to perform all requested operations" otherwise, and so does this program. On musl GNU says the latter always, so the tests compare only output and status there.
 2. **Any baud rate is accepted,** as in GNU 9.8 and later; the 9.7 reference refuses one without a Bxxx constant. Such a rate is set with `TCSETS2`. `-g` does not carry its number: restoring a saved state where there is no such rate to keep leaves the speed as it is.
-3. **`-F DEVICE` is opened blocking.** GNU opens it with `O_NONBLOCK`; a modem line waiting for carrier blocks the open here.
+3. **`-F DEVICE`** is opened with `O_NONBLOCK` and then made blocking, as GNU does; not tried on a modem line.
 4. **`drain`/`-drain`** are accepted and do nothing (as in GNU on Linux, where the change is always drained).
 5. **`line N` above 255** reports the error twice and carries on with status 0, as GNU 9.7 does.
 6. **`rows`/`cols` are stored in 16 bits without a range check**, as GNU 9.7 does (`rows 65536` sets 0).

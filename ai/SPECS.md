@@ -1,5 +1,5 @@
 util-unix — Specification
-Status: Draft 0.4
+Status: Draft 0.5
 Implementation language: Zig
 Engineering policy: AGENTS.md
 Scope: Unix/POSIX-specific system utilities
@@ -24,7 +24,7 @@ The project complements rather than replaces upstream util-linux. Its name does 
 - Reimplementing commands whose primary semantics are portable and belong in Core Utils.
 - Reimplementing or replacing commands maintained by upstream util-linux, including their Linux-specific administration tools.
 - Reimplementing an init system, login manager, or device manager as an incidental part of this project.
-- Any shell other than the POSIX shell of section 16, or extensions to the shell language beyond POSIX.
+- Any shell other than the POSIX shell of section 16, or extensions to the shell language beyond those section 16.2 allows.
 - Hiding Linux-specific functionality behind misleading claims of universal POSIX support.
 - Requiring DKBuilder, DKDE, or a particular distribution.
 4. Scope and command classification
@@ -186,7 +186,7 @@ This exclusion list is illustrative and MUST NOT substitute for checking the cur
 - Individual and applicable multicall builds share a tested implementation.
 - Privileged and destructive tests cannot accidentally target real host devices.
 - No dependency on Core Utils, DKBuilder, DKDE, or a particular distribution is required.
-- No implemented command overlaps the verified upstream util-linux inventory or Core Utils ownership list, other than the six named in decision 0006.
+- No implemented command overlaps the verified upstream util-linux inventory or Core Utils ownership list, other than the eight named in decisions 0006 and 0013.
 - Documentation identifies authoritative references and limitations.
 References to consult during implementation: POSIX Shell and Utilities; Linux man-pages; Linux kernel documentation; official util-linux command inventory/source (for exclusion checks); relevant BSD/macOS manuals for supported commands. This draft does not claim that each candidate command has been verified against those sources.
 
@@ -197,12 +197,13 @@ References to consult during implementation: POSIX Shell and Utilities; Linux ma
 - It is written for this project; no code is borrowed from dksh.
 - Ownership check (section 4): the installed util-linux 2.41.3 packages of the development machine (Ubuntu 2.41.3-3ubuntu2.2) ship no shell. The upstream util-linux inventory has not been checked separately. The Core Utils specification (util-core) excludes sh "pending a separate shell specification"; this section is where util-unix specifies it, and Core Utils does not own a shell.
 16.2 Language and reference behavior
-- POSIX only, in one mode. There is no --posix switch and no extension flag. A construct POSIX does not define is an error; where it is recognizable (for example [[, function, source, local) the diagnostic says it is not POSIX and what to use instead.
+- POSIX, with a few documented extensions that are on by default (decision 0009, "Extensions and a strict mode"): read -n -s -t, printf -v, read -p, local and further ulimit letters. The manual lists each under EXTENSIONS. set -o posix (also --posix, -o posix and POSIXLY_CORRECT) refuses them.
+- Nothing else beyond POSIX: no [[, arrays or other bash syntax. Such a construct is an error; where it is recognizable (for example [[, function, source) the diagnostic says it is not POSIX and what to use instead.
 - Reference shells: dash and FreeBSD sh. Where they agree, that behavior is the standard, and a deviation needs a written good reason. Where they differ, POSIX decides; where POSIX is silent, sh matches dash and records the choice. bash --posix, BusyBox ash and yash are comparison points, not targets.
 - Deliberate differences are recorded in docs/posix-shell-differences.md with the POSIX citation, and in the manual page.
 16.3 Diagnostics
 - Decision 0008 applies. Messages may be clearer than dash's, with exit statuses unchanged (including 2, 126 and 127). Each diagnostic has a stable code.
-- sh --check analyzes a script without running it and reports constructs that are not POSIX.
+- sh --check analyzes a script without running it and reports constructs that are not POSIX, the extensions included.
 - Colored diagnostics follow section 6.3.
 16.4 Embedding
 - The library takes over the process it runs in: it can replace or end that process, changes process-wide state (directory, umask, limits, signal dispositions, process groups, the controlling terminal), uses descriptors 0 to 9, reaps any child, and supports one shell in one single-threaded process. Decision 0009 lists the details and the keep_process option.

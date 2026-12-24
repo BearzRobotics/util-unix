@@ -41,6 +41,7 @@ being built as a util-linux companion.
 | Used | Where | Why `std.Io` cannot |
 |---|---|---|
 | `ioctl` TCGETS/TCSETSW/TIOCGWINSZ/TIOCSWINSZ | `lib/stty.zig` | no termios or window-size API |
+| `open(2)` with `O_NONBLOCK`, `fcntl` to clear it (approved 2026-12-24) | `commands/stty.zig` through `sys.zig` | `openFile` cannot open a line without waiting for carrier |
 | `getxattr`/`setxattr` (and `l` forms) for `security.selinux`; `write(2)` to `/proc/self/attr/exec` | `lib/selinux.zig` | no extended attributes; the kernel's error number (EINVAL) is needed and `writeStreamingAll` hides it |
 | `sethostname(2)`, `uname(2)` domain name | `lib/hostname.zig`, `lib/proc.zig` | no host-name API |
 
