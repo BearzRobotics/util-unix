@@ -1,10 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 # getent: differential tests against glibc's getent. References: getent(1);
-# the file formats in section 5 of the man pages. Our getent reads the files
-# only (decision 0004), so keys are drawn from the files themselves; entries
-# glibc finds through NSS sources other than files (systemd-userdb, DNS, ...)
-# are outside what can match and are not tested.
+# the file formats in section 5 of the man pages. On glibc both ask NSS
+# (decision 0014). Most keys are drawn from the files; answers that need a
+# network are not tested.
 UTIL="getent"
 REF_PATTERN="GLIBC"
 . "$(dirname "$0")/testlib.sh"
@@ -145,6 +144,32 @@ if command -v bwrap > /dev/null 2>&1 && bwrap --ro-bind / / true 2> /dev/null &&
         if [ "$x" = "$y" ]; then PASS=$((PASS + 1)); echo "PASS aliases '$k'"
         else FAIL=$((FAIL + 1)); echo "FAIL aliases '$k'"; echo "     GNU : $x"; echo "     OURS: $y"; fi
     done
+
+    # host names and netgroups as NSS gives them, in a private /etc; only a
+    # program linked with glibc asks NSS (decision 0014)
+    if ldd "$BIN_DIR/getent" 2> /dev/null | grep -q 'libc\.so'; then
+    printf 'hosts: files\nnetgroup: files\n' > "$al/nsswitch.conf"
+    printf '127.0.0.1 localhost\n::1 localhost ip6-localhost\n10.0.0.5 box b2\nfe80::1 six\n' > "$al/hosts"
+    printf 'trio (h1,u1,d1) (,u2,) other\nother (h3,,d3)\n' > "$al/netgroup"
+    in_etc() { timeout -s KILL 10 bwrap --die-with-parent --ro-bind / / --tmpfs /etc --ro-bind "$al/hosts" /etc/hosts \
+        --ro-bind "$al/netgroup" /etc/netgroup --ro-bind "$al/nsswitch.conf" /etc/nsswitch.conf "$@" 2>&1; echo "rc=$?"; }
+    same_etc() {
+        x="$(in_etc /usr/bin/getent "$@")"; y="$(in_etc "$BIN_DIR/getent" "$@")"
+        if [ "$x" = "$y" ]; then PASS=$((PASS + 1)); echo "PASS private /etc: $*"
+        else FAIL=$((FAIL + 1)); echo "FAIL private /etc: $*"; echo "     GNU : $x"; echo "     OURS: $y"; fi
+    }
+    for db in hosts ahosts ahostsv4 ahostsv6; do
+        for k in localhost box b2 six 10.0.0.5 fe80::1 nothere; do same_etc "$db" "$k"; done
+    done
+    same_etc hosts
+    same_etc -s files hosts box
+    same_etc -s nosuch hosts box
+    same_etc netgroup trio
+    same_etc netgroup nosuch
+    same_etc netgroup trio other
+    same_etc netgroup trio h1 u1 d1
+    same_etc netgroup trio no no no
+    fi
 else
     skip_test "aliases comparison needs bwrap and glibc"
 fi

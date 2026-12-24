@@ -8,7 +8,7 @@ getent - get entries from administrative databases
 
 # DESCRIPTION
 
-Looks up each key in the named database and prints the matching entries in the same format as glibc's getent; with no key it lists the whole database where that is possible. Entries come from the files: /etc/passwd, /etc/group, /etc/shadow, /etc/services and the like. A passwd, group or initgroups key that the files do not hold is also asked of the name service cache daemon (nscd, nsncd or unscd) if one is running. Nothing reads nsswitch.conf or asks DNS, LDAP, NIS or systemd-userdb itself.
+Looks up each key in the named database and prints the matching entries in the same format as glibc's getent; with no key it lists the whole database where that is possible. On a glibc system the entries come from the name services, in the order /etc/nsswitch.conf gives (files, DNS, mDNS, LDAP, systemd and so on). A musl build reads the files under /etc, asking the C library's resolver for a host name /etc/hosts does not hold, and asking the name service cache daemon (nscd, nsncd or unscd) for a passwd, group or initgroups key the files do not hold.
 
 # OPTIONS
 
@@ -88,7 +88,7 @@ Look up several keys; the status is 2 when any is missing, but the others are st
 
     getent passwd root nosuch; echo $?
 
-Read from the files only, ignoring any other source (`-s files`):
+Ask the files only (`-s files`):
 
     getent -s files passwd root
 
@@ -120,7 +120,7 @@ Answers that glibc gets from a non-file source differ ("not found"). See docs/co
 
 # PERFORMANCE
 
-Measured on 2026-11-07 against glibc 2.43 getent (docs/benchmarks/2026-11-07.md): 0.08-0.23 of its cycles, wall 0.49-0.82. This is not equal work: ours reads the files only, glibc goes through NSS. The binary is about 7.7 times larger. One run per case on WSL2; differences within about 20% are noise.
+Measured on 2026-11-07 against glibc 2.43 getent (docs/benchmarks/2026-11-07.md): 0.08-0.23 of its cycles, wall 0.49-0.82. The programs measured read the files only and were static, which is no longer so on glibc (decision 0014); the figures have not been measured again. One run per case on WSL2; differences within about 20% are noise.
 
 # TROUBLESHOOTING
 

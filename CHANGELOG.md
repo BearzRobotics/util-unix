@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+**Name services as GNU (decision 0014).** On glibc, `getent`, `hostname`, `id`, `groups`,
+`chown`, `chgrp`, `pinky`, `who`, `uptime` and `sh` (`~user`) now ask NSS, so
+`/etc/nsswitch.conf` is followed: DNS, mDNS, LDAP, systemd and the rest. These programs, and
+`util-unix`, are **dynamically linked** on glibc. The static musl archive reads `/etc/hosts` as
+before and asks musl (DNS) for names it does not hold. `who --lookup` and `pinky --lookup` now resolve, and
+`getent netgroup` and `-s` work on glibc. Debug builds of `sh` die by a signal sent to them.
+`stty -F` opens the device without waiting for carrier.
+
 `sh`, from an audit against dash (issue 1):
 - `set -e` also ends an interactive shell reading standard input.
 - `command eval` and `command .` contain assignment, expansion and syntax errors.

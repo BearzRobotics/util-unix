@@ -5,8 +5,8 @@
 //! this follows; gethostname(2), sethostname(2). Exit status 0, 1 on failure,
 //! 255 for usage errors (the reference's values).
 //!
-//! Names that are not in /etc/hosts are not resolved through DNS or NSS, so
-//! -A lists only the addresses that file names.
+//! Names come from NSS on glibc. Elsewhere /etc/hosts is read first, and a
+//! build with libc asks its resolver for the rest (decision 0014).
 
 const std = @import("std");
 const Io = std.Io;
@@ -233,20 +233,31 @@ fn display(ctx: cli.Context, show: Show, node: []const u8, nis: []const u8) u8 {
                 return 1;
             };
             defer ctx.gpa.free(all);
-            const hosts: []const u8 = if (show == .all_ips) "" else Io.Dir.cwd().readFileAlloc(ctx.io, "/etc/hosts", ctx.gpa, .limited(8 << 20)) catch "";
-            defer if (hosts.len > 0) ctx.gpa.free(hosts);
+            var arena: std.heap.ArenaAllocator = .init(ctx.gpa);
+            defer arena.deinit();
+            var hosts: []const u8 = "";
+            if (!uu.nss.nss and show == .all_fqdns) hosts = Io.Dir.cwd().readFileAlloc(ctx.io, "/etc/hosts", arena.allocator(), .limited(8 << 20)) catch "";
             for (all) |a| {
                 // As hostname 3.25: not the loopback, nor addresses good only
                 // on one link, nor interfaces that are down.
                 if (a.loopback() or !a.up() or a.linkLocal()) continue;
                 var text: [64]u8 = undefined;
                 const address = std.fmt.bufPrint(&text, "{f}", .{a}) catch continue;
-                const item = if (show == .all_ips) address else hn.nameOf(hosts, address) orelse continue;
+                var item: []const u8 = address;
+                if (show == .all_fqdns) {
+                    // without NSS the file answers first, then the resolver
+                    var name: ?[]const u8 = if (uu.nss.nss) null else hn.nameOf(hosts, address);
+                    if (uu.nss.resolver) {
+                        if (name == null) name = uu.nss.nameOfAddress(arena.allocator(), address) catch return cli.oom(ctx, 1);
+                    }
+                    item = name orelse continue;
+                }
                 out.print("{s} ", .{item}) catch return cli.outputFailed(ctx, &w, 1);
             }
             out.writeByte('\n') catch return cli.outputFailed(ctx, &w, 1);
         },
         .alias, .domain, .fqdn, .ip => {
+            if (uu.nss.nss) return resolved(ctx, &w, show, node);
             const hosts = Io.Dir.cwd().readFileAlloc(ctx.io, "/etc/hosts", ctx.gpa, .limited(8 << 20)) catch |e| switch (e) {
                 error.FileNotFound => ctx.gpa.alloc(u8, 0) catch return cli.oom(ctx, 1),
                 else => {
@@ -257,6 +268,7 @@ fn display(ctx: cli.Context, show: Show, node: []const u8, nis: []const u8) u8 {
             defer ctx.gpa.free(hosts);
             const found = hn.lookup(ctx.gpa, hosts, node) catch return cli.oom(ctx, 1);
             const m = found orelse {
+                if (uu.nss.resolver) return resolved(ctx, &w, show, node);
                 cli.warn(ctx, "Name or service not known", .{});
                 return 1;
             };
@@ -276,6 +288,42 @@ fn display(ctx: cli.Context, show: Show, node: []const u8, nis: []const u8) u8 {
         },
     }
     out.flush() catch return cli.outputFailed(ctx, &w, 1);
+    return 0;
+}
+
+/// -a, -d, -f and -i as hostname 3.25 answers them: from the resolver.
+fn resolved(ctx: cli.Context, w: *Io.File.Writer, show: Show, node: []const u8) u8 {
+    var arena: std.heap.ArenaAllocator = .init(ctx.gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const out = &w.interface;
+    const list = switch (uu.nss.addresses(a, node, .{ .once = true }) catch return cli.oom(ctx, 1)) {
+        .found => |list| list,
+        .failed => |why| {
+            cli.warn(ctx, "{s}", .{why});
+            return 1;
+        },
+    };
+    const canonical: []const u8 = if (list.len > 0) list[0].canonical orelse node else node;
+    switch (show) {
+        .fqdn => out.print("{s}\n", .{canonical}) catch return cli.outputFailed(ctx, w, 1),
+        .domain => if (hn.domain(canonical)) |d| out.print("{s}\n", .{d}) catch return cli.outputFailed(ctx, w, 1),
+        .alias => switch (uu.nss.aliasesOf(a, node) catch return cli.oom(ctx, 1)) {
+            .found => |aliases| out.print("{s}\n", .{aliases}) catch return cli.outputFailed(ctx, w, 1),
+            .failed => |why| {
+                cli.warn(ctx, "{s}", .{why});
+                return 1;
+            },
+        },
+        else => {
+            for (list, 0..) |found, k| {
+                if (k > 0) out.writeByte(' ') catch return cli.outputFailed(ctx, w, 1);
+                out.writeAll(found.address) catch return cli.outputFailed(ctx, w, 1);
+            }
+            out.writeByte('\n') catch return cli.outputFailed(ctx, w, 1);
+        },
+    }
+    out.flush() catch return cli.outputFailed(ctx, w, 1);
     return 0;
 }
 

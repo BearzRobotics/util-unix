@@ -2,8 +2,8 @@
 
 A living list of the facilities util-unix and util-core needed that Zig 0.17.1's
 `std.Io` / `std.process` do not provide, with what we did instead and what API
-would remove the workaround. Every exception lives in `src/sys.zig` (or the two
-library files named in decision 0003) and nowhere else, so each row is one place
+would remove the workaround. Every exception lives in `src/sys.zig` (or the
+library files named in decisions 0003 and 0014) and nowhere else, so each row is one place
 to delete once std grows the feature. Verified against `~/.zvm/0.17.1/lib/std`.
 
 Entries marked **sh** come from the POSIX shell (decision 0009). Earlier rows
@@ -41,6 +41,7 @@ are from util-core decision 0002 and util-unix decision 0003.
 | 28 | **sh:** wait for input with a timeout (ESC versus escape sequence, `TMOUT`), terminal size, `SIGWINCH` | `File.readStreaming` blocks; no timeout (row 14) | `sys.pollIn`, `sys.winsize` | `File.readTimeout`, `File.terminalSize` (row 6) |
 | 29 | **kill:** send a signal with an integer value attached (`sigqueue`: `rt_sigqueueinfo` with `SI_QUEUE`) | none; `Io.Signal.send` (row 24) has no value | `sys.sigqueue` (Linux only, 64- and 32-bit `siginfo` layouts) | `Io.Signal.send(pid, sig, value)` |
 | 30 | **stty:** open a terminal device without waiting for carrier (`O_NONBLOCK`), then make the descriptor blocking | `openFile` has no such flag | `sys.open` with `.nonblock`, `sys.setBlocking` (approved by the maintainer 2026-12-24) | `OpenFileOptions.nonblocking` |
+| 31 | **getent, hostname, accounts:** the system's name services (NSS as `nsswitch.conf` orders them, the resolver) | `Io.net` looks up host names only, without NSS | libc, in `lib/nss.zig` alone (decision 0014, approved by the maintainer 2026-12-24) | none: this belongs to libc |
 
 When you hit a new exception: add a function to `sys.zig`, a row here, and a row
 in the decision it belongs to. Do not call `std.posix`/`std.os` from a command or

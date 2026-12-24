@@ -22,9 +22,8 @@ Notes for reading results:
 - The chown/chgrp cases change a tree to the owner it already has, so no
   privileges are needed and the file system state is identical for both sides;
   what is measured is the traversal plus one fchownat per file.
-- getent reads the system files only, while glibc's goes through NSS
-  (nsswitch.conf, shared libraries, systemd); the ratios show that cost, not
-  equal work.
+- getent asks NSS on glibc, as GNU's does (decision 0014). The figures of
+  2026-11-07 predate this: ours then read the files only.
 - Wall time on WSL2 is noisy (swings of 2x between runs were seen); cycles and
   instructions are steadier. Treat wall-time ratios within about 20% as noise.
 - Ratios say nothing about correctness; see `test/`.

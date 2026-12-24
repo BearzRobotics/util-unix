@@ -10,13 +10,13 @@ Status: implemented. The long format (`-l`) has 32 differential cases against GN
 
 ## Supported
 
-Short format with `-s -f -w -i -q`, long format with `-l -b -h -p`, user arguments (a login-name filter in short format), `--lookup` (ignored), `--help`, `--version`. Long format is compared for: real names from the GECOS field (first comma field, `&` expanded to the capitalized login), unknown accounts, accounts without a shell, a home directory longer than its column, `.project` and `.plan` files with and without a trailing newline and empty ones, every combination of `-b -h -p`, several users, and the option-order rules (`-l -s` and `-s -l`).
+Short format with `-s -f -w -i -q`, long format with `-l -b -h -p`, user arguments (a login-name filter in short format), `--lookup`, `--help`, `--version`. Long format is compared for: real names from the GECOS field (first comma field, `&` expanded to the capitalized login), unknown accounts, accounts without a shell, a home directory longer than its column, `.project` and `.plan` files with and without a trailing newline and empty ones, every combination of `-b -h -p`, several users, and the option-order rules (`-l -s` and `-s -l`).
 
 ## Deliberate deviations and gaps
 
 1. **Short format compared through logind.** On 2026-12-24 both programs were given the same made-up session files (in a sandbox over /run/systemd) and every option that shapes the short format printed the same headings and rows. The order of rows differs: GNU's is the order libsystemd returns sessions in. The idle text beyond what those files produced (blank under a minute, `HH:MM` under a day) rests on the golden tests.
 2. **Logins come from utmp, else logind, else /proc,** as for `who`. No pid liveness check is made on utmp entries.
-3. **No DNS** (`--lookup` does nothing); accounts come from `/etc/passwd`, then from nscd if it runs (decision 0012).
+3. **Accounts** are asked of NSS on glibc; elsewhere `/etc/passwd`, then nscd (decisions 0012 and 0014).
 4. **`.pgpkey`** is not shown, matching GNU 9.7 as observed.
 5. **`--version`** prints `pinky (util-unix) VERSION`.
 

@@ -56,7 +56,7 @@ Reading `/var/run/utmp`, `/proc/mounts`,
   the utmp file. `who` and `pinky` here show what is in
   `/var/run/utmp` (and nothing from logind). Per command, in
   `docs/compatibility/`.
-- Host names are completed from `/etc/hosts` only (no DNS, no NSS), the same
+- (Replaced by 0014, 2026-12-24.) Host names are completed from `/etc/hosts` only (no DNS, no NSS), the same
   boundary as decision 0004.
 - `stty` supports the architectures that share the generic termios layout
   (x86, arm, arm64, riscv, s390x, loongarch); other Linux architectures report

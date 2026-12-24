@@ -1,6 +1,6 @@
 # 0012: Accounts outside the files come from the cache daemon
 
-Status: accepted. Date: 2026-12-08. Replaces 0004 for users and groups.
+Status: accepted. Date: 2026-12-08. Replaces 0004 for users and groups. Replaced by 0014 for programs linked with glibc.
 
 ## Context
 

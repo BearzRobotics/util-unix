@@ -87,6 +87,7 @@ Few util-unix commands are expected to colorize output, but any command that doe
 7.1 Native Zig implementation
 - Library first (decision 0002): each command's logic lives in the Zig module `util_unix` (src/lib/, exported from build.zig) and takes std.Io; the executables in src/commands/ are thin wrappers that parse arguments, call the library, and format diagnostics. Other projects (for example DKDE) depend on the module. The shell library is an exception to library-first conventions: it takes over the process it runs in (section 16.4).
 - Use std.Io where it does the job. std.Io is still young in Zig. Where it does not fit, the maintainer approves the exception, and a decision record says why for each operation (decisions 0003 and 0006; 0011 for the shell). Revisit these when the Zig toolchain changes.
+- Name services (users, groups, hosts and the other NSS databases) are asked through libc, so that they answer as GNU does; a command that needs them is linked with it (decision 0014).
 - Use Zig modules for reusable system operations where useful.
 - Separate command-line parsing from privileged operations and system interfaces.
 - Keep Linux-specific implementations behind explicit backend boundaries where cross-Unix support is intended.
@@ -147,20 +148,20 @@ split	Output splitting	Not here — portable; owned by Core Utils (removed from 
 chgrp	Group ownership	Implemented — decision 0005
 chmod	File permissions	Implemented — decision 0005
 chown	File ownership	Implemented — decision 0005
-getent	System database lookup	Implemented (files backend only, decision 0004) — portability to other Unix systems not yet reviewed
+getent	System database lookup	Implemented (name services through libc, decision 0014) — portability to other Unix systems not yet reviewed
 groups	User identity	Implemented — decision 0005
 id	User identity	Implemented — decision 0005
 tty	Terminal identity	Implemented — decision 0005
 uname	OS identity	Implemented — decision 0005
-hostname	Host name	Implemented — decision 0006 (/etc/hosts only, no DNS)
-pinky	User information	Implemented — decision 0006 (utmp file, not logind; short format unverified against GNU)
+hostname	Host name	Implemented — decision 0006 (names from the resolver, decision 0014)
+pinky	User information	Implemented — decision 0006 (logind sessions, or the utmp file)
 chcon	SELinux file contexts	Implemented — decision 0006
 runcon	SELinux process contexts	Implemented — decision 0006 (transition unverified; -c unsupported)
 sh	POSIX shell	Implemented — decision 0009 (section 16; Linux only)
 stty	Terminal settings	Implemented — decision 0006 (generic-termios architectures)
 kill	Signals	Implemented — decision 0013 (reference procps-ng 4.0.4; Linux)
 uptime	System uptime and load	Implemented — decision 0013 (reference procps-ng 4.0.4; -p corrected; Linux)
-who	Logged-in users	Implemented — decision 0006 (utmp file, not logind)
+who	Logged-in users	Implemented — decision 0006 (logind sessions, or the utmp file)
 useradd	Account management	Deferred — scope/security review; consider existing shadow utilities
 userdel	Account management	Deferred — scope/security review; consider existing shadow utilities
 usermod	Account management	Deferred — scope/security review; consider existing shadow utilities

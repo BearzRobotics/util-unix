@@ -47,7 +47,7 @@ pub fn main(ctx: cli.Context) u8 {
                 },
             };
             switch (option.tag) {
-                .lookup => {},
+                .lookup => o.lookup = true,
                 .json => as_json = true,
                 .help => return if (cli.writeStdout(ctx, help_text)) 0 else 1,
                 .version => return if (cli.printVersion(ctx)) 0 else 1,

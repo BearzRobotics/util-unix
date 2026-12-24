@@ -11,7 +11,7 @@
 //! reconstructed from the layout GNU printed for a real session plus the
 //! documented columns, and are covered by golden tests only.
 //!
-//! Not supported: systemd-logind sessions, `--lookup`.
+//! `--lookup` needs libc (decision 0014).
 
 const std = @import("std");
 const Io = std.Io;
@@ -43,6 +43,8 @@ pub const Options = struct {
     where: bool = true,
     /// -q off: the Idle column.
     idle: bool = true,
+    /// --lookup: show a host by its canonical name, where libc can be asked.
+    lookup: bool = false,
     style: who.TimeStyle = .classic,
     now: i64,
 };
@@ -344,7 +346,8 @@ pub fn writeShort(
             try w.print(" {s:<6}", .{text});
         }
         try w.print(" {s}", .{who.formatTime(&tbuf, o.style, zone, r.time)});
-        if (o.where and shown.host.len > 0) try w.print(" {s}", .{shown.host});
+        var looked: who.LookedUp = undefined;
+        if (o.where and shown.host.len > 0) try w.print(" {s}", .{if (o.lookup) looked.name(shown.host) else shown.host});
         try w.writeByte('\n');
     }
 }

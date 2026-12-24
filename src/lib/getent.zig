@@ -10,11 +10,11 @@
 //!     reference for output formats, key forms and exit codes. POSIX does not
 //!     specify getent.
 //!
-//! Scope (decisions 0004 and 0012): the "files" backend, and for accounts
-//! the name service cache daemon. Entries come from /etc
-//! files; nothing consults nsswitch.conf, DNS, systemd-userdb, LDAP or NIS.
-//! Where glibc's answer comes from such a source, ours is "not found" or
-//! differs; docs/compatibility/getent.md lists the known cases.
+//! Where the entries come from (decision 0014): a program linked with glibc
+//! asks NSS, which follows /etc/nsswitch.conf as GNU getent does; one linked
+//! with musl asks libc for host names and reads the /etc files for the rest;
+//! one without libc reads the files, and asks the cache daemon for accounts
+//! (decision 0012). docs/compatibility/getent.md lists what differs.
 
 const std = @import("std");
 const num = @import("num.zig");
@@ -22,6 +22,7 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const userdb = @import("userdb.zig");
 const nscd = @import("nscd.zig");
+const nss = @import("nss.zig");
 const json = @import("json.zig");
 
 pub const Database = enum {
@@ -87,6 +88,12 @@ pub const Options = struct {
     /// Socket of the cache daemon, asked for a passwd, group or initgroups
     /// key; null for the files alone. Not asked when `path` is set.
     nscd: ?[]const u8 = nscd.default_socket,
+    /// Read the files even where libc could be asked (-s files without NSS).
+    files_only: bool = false,
+    /// ahosts*: leave out families the host has no address in (not -A).
+    addrconfig: bool = true,
+    /// ahosts*: internationalized names (not -i).
+    idn: bool = true,
     /// One JSON object per entry, one per line, with the database's fields as
     /// keys (decision 0007), instead of the text line.
     json: bool = false,
@@ -110,11 +117,37 @@ const max_file_bytes = 64 * 1024 * 1024;
 /// aliases; networks name, address, aliases; ethers address, name; aliases
 /// name, members; initgroups user, gids.
 pub fn query(io: Io, gpa: Allocator, db: Database, key: ?[]const u8, opts: Options, w: *Io.Writer) Error!Outcome {
-    if (db == .netgroup) return if (key == null) .enumeration_unsupported else .not_found;
-    const text = try readFile(io, gpa, opts.dir orelse Io.Dir.cwd(), opts.path orelse db.defaultPath().?);
-    defer gpa.free(text);
-
+    // the system's own databases are asked of libc where it can answer
+    var libc = false;
+    if (nss.resolver) {
+        libc = nss.nss and opts.path == null and opts.dir == null and !opts.files_only;
+    }
+    if (db == .netgroup) {
+        const k = key orelse return .enumeration_unsupported;
+        if (nss.nss) {
+            if (libc) return netgroups(gpa, &.{k}, opts.json, w);
+        }
+        return .not_found;
+    }
     if (key == null and (db == .initgroups or db == .ethers)) return .enumeration_unsupported;
+
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    var text: []const u8 = "";
+    // what the lines are searched for: libc has already chosen them
+    var search = key;
+    if (libc) {
+        if (nss.resolver) {
+            const arena = arena_state.allocator();
+            if (db == .initgroups) return initgroupsNss(arena, key.?, w, opts.json);
+            if (key) |k| switch (db) {
+                .ahosts, .ahostsv4, .ahostsv6 => return ahostsNss(arena, db, k, opts, w),
+                else => {},
+            };
+            text = try nss.lines(arena, db, key);
+            search = null;
+        }
+    } else text = try readFile(io, arena_state.allocator(), opts.dir orelse Io.Dir.cwd(), opts.path orelse db.defaultPath().?);
 
     const j = opts.json;
     var any = false;
@@ -122,27 +155,27 @@ pub fn query(io: Io, gpa: Allocator, db: Database, key: ?[]const u8, opts: Optio
     switch (db) {
         .passwd => while (lines.next()) |line| {
             const e = userdb.parsePasswd(line) orelse continue;
-            if (key) |k| {
+            if (search) |k| {
                 if (!keyNames(k, e.uid, e.name)) continue;
             }
             try writeUser(w, e, j);
             any = true;
-            if (key != null) break;
+            if (search != null) break;
         },
         .group => while (lines.next()) |line| {
             const e = userdb.parseGroup(line) orelse continue;
-            if (key) |k| {
+            if (search) |k| {
                 if (!keyNames(k, e.gid, e.name)) continue;
             }
             try writeGroup(w, e, j);
             any = true;
-            if (key != null) break;
+            if (search != null) break;
         },
         .shadow => while (lines.next()) |line| {
             if (line.len == 0 or line[0] == '#') continue;
             var f = std.mem.splitScalar(u8, line, ':');
             const name = f.next().?;
-            if (key) |k| if (!std.mem.eql(u8, name, k)) continue;
+            if (search) |k| if (!std.mem.eql(u8, name, k)) continue;
             if (j) {
                 try w.writeAll("{\"name\":");
                 try json.writeString(w, name);
@@ -161,13 +194,13 @@ pub fn query(io: Io, gpa: Allocator, db: Database, key: ?[]const u8, opts: Optio
             }
             try w.writeAll(if (j) "}\n" else "\n");
             any = true;
-            if (key != null) break;
+            if (search != null) break;
         },
         .gshadow => while (lines.next()) |line| {
             if (line.len == 0 or line[0] == '#') continue;
             var f = std.mem.splitScalar(u8, line, ':');
             const name = f.next().?;
-            if (key) |k| if (!std.mem.eql(u8, name, k)) continue;
+            if (search) |k| if (!std.mem.eql(u8, name, k)) continue;
             const password = f.next() orelse "";
             const admins = f.next() orelse "";
             const members = f.next() orelse "";
@@ -183,25 +216,183 @@ pub fn query(io: Io, gpa: Allocator, db: Database, key: ?[]const u8, opts: Optio
                 try w.writeAll("}\n");
             } else try w.print("{s}:{s}:{s}:{s}\n", .{ name, password, admins, members });
             any = true;
-            if (key != null) break;
+            if (search != null) break;
         },
-        .services => any = try services(&lines, key, w, j),
-        .protocols => any = try numbered(&lines, key, w, .protocols, j),
-        .rpc => any = try numbered(&lines, key, w, .rpc, j),
-        .networks => any = try networks(&lines, key, w, j),
-        .hosts => any = if (numericName(key)) |a| try numericHost(a, key.?, w, j) else try hosts(&lines, key, w, j),
+        .services => any = try services(&lines, search, w, j),
+        .protocols => any = try numbered(&lines, search, w, .protocols, j),
+        .rpc => any = try numbered(&lines, search, w, .rpc, j),
+        .networks => any = try networks(&lines, search, w, j),
+        .hosts => any = if (numericName(search)) |a| try numericHost(a, search.?, w, j) else try hosts(&lines, search, w, j),
         // Without a key glibc lists the hosts file like `hosts` does.
-        .ahosts, .ahostsv4, .ahostsv6 => any = if (key) |k| try addrinfo(io, &lines, k, db, w, j) else try hosts(&lines, null, w, j),
-        .ethers => any = try ethers(&lines, key, w, j),
-        .aliases => any = try aliases(io, gpa, opts.dir orelse Io.Dir.cwd(), &lines, key, w, j),
+        .ahosts, .ahostsv4, .ahostsv6 => any = if (search) |k| try addrinfo(io, &lines, k, db, w, j) else try hosts(&lines, null, w, j),
+        .ethers => any = try ethers(&lines, search, w, j),
+        .aliases => any = try aliases(io, gpa, opts.dir orelse Io.Dir.cwd(), !libc, &lines, search, w, j),
         .initgroups => any = try initgroups(gpa, text, key.?, daemonSocket(opts), w, j),
         .netgroup => unreachable,
     }
-    if (!any) if (key) |k| if (daemonSocket(opts)) |socket| {
+    // Without NSS (musl) the hosts file is read first, as `files dns` has
+    // it, and libc's resolver is asked for what the file does not hold.
+    if (nss.resolver) {
+        if (!nss.nss and !any and isHosts(db) and opts.path == null and !opts.files_only) if (key) |k| if (db != .hosts or !oddNumber(k)) {
+            const arena = arena_state.allocator();
+            if (db != .hosts) return ahostsNss(arena, db, k, opts, w);
+            var found = std.mem.splitScalar(u8, try nss.lines(arena, db, key), '\n');
+            any = try hosts(&found, null, w, j);
+        };
+    }
+    if (!any) if (search) |k| if (daemonSocket(opts)) |socket| {
         any = try fromDaemon(gpa, socket, db, k, w, j);
     };
     // Listing a database succeeds however little there is to list, as GNU.
     return if (any or key == null) .found else .not_found;
+}
+
+fn isHosts(db: Database) bool {
+    return switch (db) {
+        .hosts, .ahosts, .ahostsv4, .ahostsv6 => true,
+        else => false,
+    };
+}
+
+/// "0x7f.1" and the like: to `getent hosts` a name, which musl's resolver
+/// would read as an address.
+fn oddNumber(key: []const u8) bool {
+    return inetAton(key) != null and Address.parse(key) == null;
+}
+
+/// -s SERVICE for `database`, where libc takes one (glibc).
+pub const configurable = nss.nss;
+
+/// Have libc use only `service` for `database`. False when it refuses.
+pub fn configureService(gpa: Allocator, database: []const u8, service: []const u8) Allocator.Error!bool {
+    if (!configurable) return false;
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    return nss.configureService(arena.allocator(), database, service);
+}
+
+/// `getent netgroup`, which unlike the others takes all the keys at once: a
+/// group to list, or a group, host, user and domain to test.
+pub fn netgroups(gpa: Allocator, keys: []const []const u8, j: bool, w: *Io.Writer) Error!Outcome {
+    if (keys.len == 0) return .enumeration_unsupported;
+    if (!nss.nss) return .not_found;
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    // with four keys it is a test of membership, whatever the group holds
+    var members: []const nss.Triple = &.{};
+    if (keys.len != 4) members = try nss.netgroup(a, keys[0]) orelse return .not_found;
+    if (keys.len == 1) {
+        if (j) {
+            try w.writeAll("{\"name\":");
+            try json.writeString(w, keys[0]);
+            try w.writeAll(",\"members\":[");
+            for (members, 0..) |m, i| {
+                if (i > 0) try w.writeByte(',');
+                try w.writeAll("{\"host\":");
+                try json.writeString(w, m.host);
+                try w.writeAll(",\"user\":");
+                try json.writeString(w, m.user);
+                try w.writeAll(",\"domain\":");
+                try json.writeString(w, m.domain);
+                try w.writeByte('}');
+            }
+            try w.writeAll("]}\n");
+        } else {
+            try w.print("{s:<21}", .{keys[0]});
+            for (members) |m| try w.print(" ({s},{s},{s})", .{ if (m.host.len > 0) m.host else " ", m.user, m.domain });
+            try w.writeByte('\n');
+        }
+    } else if (keys.len == 4) {
+        const in = try nss.inNetgroup(a, keys[0], keys[1], keys[2], keys[3]);
+        if (j) {
+            try w.writeAll("{\"name\":");
+            try json.writeString(w, keys[0]);
+            try w.print(",\"member\":{}}}\n", .{in});
+        } else try w.print("{s:<21} ({s},{s},{s}) = {d}\n", .{ keys[0], keys[1], keys[2], keys[3], @intFromBool(in) });
+    }
+    return .found;
+}
+
+/// initgroups as GNU: getgrouplist(3) with a primary group that is not shown.
+fn initgroupsNss(a: Allocator, user: []const u8, w: *Io.Writer, j: bool) Error!Outcome {
+    const none = std.math.maxInt(u32);
+    const ids = try nss.groupsOf(a, user, none);
+    if (j) {
+        try w.writeAll("{\"user\":");
+        try json.writeString(w, user);
+        try w.writeAll(",\"gids\":[");
+    } else try w.print("{s:<21}", .{user});
+    var n: usize = 0;
+    for (ids) |id| if (id != none) try writeGid(w, j, &n, id);
+    try w.writeAll(if (j) "]}\n" else "\n");
+    return .found;
+}
+
+/// ahosts, ahostsv4 and ahostsv6 by getaddrinfo(3), as GNU asks it.
+fn ahostsNss(a: Allocator, db: Database, key: []const u8, opts: Options, w: *Io.Writer) Error!Outcome {
+    const answer = try nss.addresses(a, key, .{
+        .family = switch (db) {
+            .ahostsv4 => .v4,
+            .ahostsv6 => .v6,
+            else => .any,
+        },
+        .v4mapped = db == .ahostsv6,
+        .addrconfig = opts.addrconfig,
+        .idn = opts.idn,
+        .numeric_scope = true,
+    });
+    const list = switch (answer) {
+        .found => |list| list,
+        .failed => return .not_found,
+    };
+    var i: usize = 0;
+    while (i < list.len) {
+        const address = list[i].address;
+        // on the first line only, as glibc gives it (musl repeats it)
+        const name = if (i == 0) list[i].canonical orelse "" else "";
+        if (opts.json) {
+            try w.writeAll("{\"address\":");
+            try json.writeString(w, address);
+            try w.writeAll(",\"name\":");
+            try json.writeString(w, name);
+            try w.writeAll(",\"types\":[");
+            var first = true;
+            while (i < list.len and std.mem.eql(u8, list[i].address, address)) : (i += 1) {
+                if (!first) try w.writeByte(',');
+                first = false;
+                try w.writeByte('"');
+                try writeSocktype(w, list[i].socktype);
+                try w.writeByte('"');
+            }
+            try w.writeAll("]}\n");
+            continue;
+        }
+        try w.writeAll(address);
+        // glibc takes the length of "%scope" off the column as well
+        var width: usize = 15;
+        if (std.mem.indexOfScalar(u8, address, '%')) |at| width -|= address.len - at;
+        try w.splatByteAll(' ', width -| address.len);
+        try w.writeByte(' ');
+        switch (list[i].socktype) {
+            1 => try w.writeAll("STREAM"),
+            2 => try w.writeAll("DGRAM "),
+            3 => try w.writeAll("RAW   "),
+            else => |other| try w.print("{d:<6}", .{other}),
+        }
+        try w.print(" {s}\n", .{name});
+        i += 1;
+    }
+    return if (list.len > 0) .found else .not_found;
+}
+
+fn writeSocktype(w: *Io.Writer, socktype: i32) Io.Writer.Error!void {
+    switch (socktype) {
+        1 => try w.writeAll("STREAM"),
+        2 => try w.writeAll("DGRAM"),
+        3 => try w.writeAll("RAW"),
+        else => try w.print("{d}", .{socktype}),
+    }
 }
 
 fn daemonSocket(opts: Options) ?[]const u8 {
@@ -868,7 +1059,7 @@ fn ethers(lines: *std.mem.SplitIterator(u8, .scalar), key: ?[]const u8, w: *Io.W
 /// FILE (one level), and an entry whose file cannot be read is left out. An
 /// entry without members is not listed. (Where there are two commas in a row
 /// glibc 2.43 never returns; the empty member is skipped here.)
-fn aliases(io: Io, gpa: Allocator, dir: Io.Dir, lines: *std.mem.SplitIterator(u8, .scalar), key: ?[]const u8, w: *Io.Writer, j: bool) !bool {
+fn aliases(io: Io, gpa: Allocator, dir: Io.Dir, includes: bool, lines: *std.mem.SplitIterator(u8, .scalar), key: ?[]const u8, w: *Io.Writer, j: bool) !bool {
     var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();
     var any = false;
@@ -897,7 +1088,7 @@ fn aliases(io: Io, gpa: Allocator, dir: Io.Dir, lines: *std.mem.SplitIterator(u8
 
         var members: std.ArrayList([]const u8) = .empty;
         const complete = for (parts.items) |part| {
-            if (!try addMembers(io, a, dir, &members, part, true)) break false;
+            if (!try addMembers(io, a, dir, &members, part, includes)) break false;
         } else true;
         if (!complete or members.items.len == 0) continue;
         if (j) {

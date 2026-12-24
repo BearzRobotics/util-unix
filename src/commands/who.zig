@@ -5,7 +5,7 @@
 //! status 0 on success, 1 on a usage or write error. A utmp file that does not
 //! exist is treated as empty (GNU 9.7 does the same here).
 //!
-//! Not supported: systemd-logind sessions; --lookup does nothing.
+//! Not supported: systemd-logind sessions; a build without libc ignores --lookup.
 
 const std = @import("std");
 const Io = std.Io;
@@ -70,7 +70,7 @@ pub fn main(ctx: cli.Context) u8 {
                 .dead => dead(&o),
                 .heading => heading = true,
                 .login => login(&o),
-                .lookup => {},
+                .lookup => o.lookup = true,
                 .process => o.init_spawn = true,
                 .count => o.count = true,
                 .runlevel => runlevel(&o),

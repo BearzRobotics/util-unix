@@ -11,6 +11,7 @@
 const std = @import("std");
 const Io = std.Io;
 const uu = @import("util_unix").getent;
+const nss = @import("util_unix").nss;
 const cli = @import("../cli.zig");
 
 const Option = enum { no_addrconfig, no_idn, service, json, help, usage, version };
@@ -31,6 +32,7 @@ pub fn main(ctx: cli.Context) u8 {
     defer operands.deinit(ctx.gpa);
     var service: ?[]const u8 = null;
     var as_json = false;
+    var lookup: uu.Options = .{};
 
     const args = ctx.args;
     var i: usize = 0;
@@ -58,7 +60,8 @@ pub fn main(ctx: cli.Context) u8 {
                 },
             };
             switch (option.tag) {
-                .no_addrconfig, .no_idn => {},
+                .no_addrconfig => lookup.addrconfig = false,
+                .no_idn => lookup.idn = false,
                 .service => service = option.value,
                 .json => as_json = true,
                 .help => return if (cli.writeStdout(ctx, help_text)) 0 else 1,
@@ -69,7 +72,8 @@ pub fn main(ctx: cli.Context) u8 {
         }
         var j: usize = 1;
         while (j < a.len) : (j += 1) switch (a[j]) {
-            'A', 'i' => {},
+            'A' => lookup.addrconfig = false,
+            'i' => lookup.idn = false,
             '?' => return if (cli.writeStdout(ctx, help_text)) 0 else 1,
             'V' => return if (cli.printVersion(ctx)) 0 else 1,
             's' => {
@@ -102,22 +106,35 @@ pub fn main(ctx: cli.Context) u8 {
         return 1;
     };
 
-    // -s [DATABASE:]SERVICE. Only the files service exists here; any other
-    // service answers nothing, as a service with no entries would.
+    if (nss.resolver and lookup.idn) nss.useLocale();
+
     var files_ok = true;
+
+    // -s [DATABASE:]SERVICE: without a database it holds for all of them.
     if (service) |s| {
         var svc = s;
+        var only: ?[]const u8 = null;
         if (std.mem.indexOfScalar(u8, s, ':')) |colon| {
             if (uu.Database.parse(s[0..colon]) == null) {
                 cli.warn(ctx, "Unknown database name", .{});
                 return 1;
             }
-            // A setting for another database does not affect this one.
-            if (uu.Database.parse(s[0..colon]).? != db) svc = "files";
-            if (uu.Database.parse(s[0..colon]).? == db) svc = s[colon + 1 ..];
+            only = s[0..colon];
+            svc = s[colon + 1 ..];
         }
-        files_ok = std.mem.eql(u8, svc, "files");
+        if (uu.configurable) {
+            for (uu.database_names) |name| {
+                if (only) |o| if (!std.mem.eql(u8, o, name)) continue;
+                _ = uu.configureService(ctx.gpa, name, svc) catch return cli.oom(ctx, 1);
+            }
+        } else if (only == null or std.mem.eql(u8, only.?, db_name)) {
+            // without NSS the files are the one service there is
+            lookup.files_only = true;
+            files_ok = std.mem.eql(u8, svc, "files");
+        }
     }
+
+    lookup.json = as_json;
 
     var buf: [8192]u8 = undefined;
     var stdout = Io.File.stdout().writerStreaming(ctx.io, &buf);
@@ -125,8 +142,16 @@ pub fn main(ctx: cli.Context) u8 {
 
     const keys = operands.items[1..];
     var status: u8 = 0;
-    if (keys.len == 0) {
-        const outcome = if (files_ok) query(ctx, db, null, &stdout, as_json) else uu.Outcome.not_found;
+    var all_at_once = false;
+    if (uu.configurable and db == .netgroup and keys.len > 0) all_at_once = true;
+    if (all_at_once) {
+        const outcome = uu.netgroups(ctx.gpa, keys, as_json, w) catch |e| {
+            cli.warn(ctx, "{s}", .{cli.errText(e)});
+            return 1;
+        };
+        if (outcome == .not_found) status = 2;
+    } else if (keys.len == 0) {
+        const outcome = if (files_ok) query(ctx, db, null, &stdout, lookup) else uu.Outcome.not_found;
         switch (outcome) {
             .found => {},
             .not_found => status = 2,
@@ -139,16 +164,16 @@ pub fn main(ctx: cli.Context) u8 {
             },
         }
     } else for (keys) |key| {
-        const outcome = if (files_ok) query(ctx, db, key, &stdout, as_json) else uu.Outcome.not_found;
+        const outcome = if (files_ok) query(ctx, db, key, &stdout, lookup) else uu.Outcome.not_found;
         if (outcome == .not_found) status = 2;
     }
     w.flush() catch return cli.outputFailed(ctx, &stdout, 1);
     return status;
 }
 
-fn query(ctx: cli.Context, db: uu.Database, key: ?[]const u8, stdout: *Io.File.Writer, as_json: bool) uu.Outcome {
+fn query(ctx: cli.Context, db: uu.Database, key: ?[]const u8, stdout: *Io.File.Writer, options: uu.Options) uu.Outcome {
     const w = &stdout.interface;
-    return uu.query(ctx.io, ctx.gpa, db, key, .{ .json = as_json }, w) catch |e| {
+    return uu.query(ctx.io, ctx.gpa, db, key, options, w) catch |e| {
         w.flush() catch {};
         if (stdout.err) |cause| cli.writeError(ctx, cause) else cli.warn(ctx, "{s}", .{cli.errText(e)});
         std.process.exit(1);

@@ -16,7 +16,7 @@ The refusals are compared too: setting without privilege ("you must be root to c
 
 ## Deliberate deviations and gaps
 
-1. **No DNS, no NSS.** `-f`, `-d`, `-a` and `-i` read `/etc/hosts` only (decision 0004's boundary). A name that is not in the file gives "Name or service not known" and status 1; `hostname` would ask the resolver.
+1. **Names come from the resolver** (decision 0014), as for `hostname` 3.25: NSS on glibc; on musl `/etc/hosts`, then musl's resolver for a name the file does not hold. Only a build without libc reads `/etc/hosts` alone, and then `-f`, `-d`, `-a`, `-i` and `-A` know no other source.
 2. **`-A` names addresses from `/etc/hosts` only** (the boundary of 1), so it often prints less than `hostname`, which asks the resolver.
 3. **Not installed under the other names** (`domainname`, `ypdomainname`, `nisdomainname`, `dnsdomainname`); the multicall binary dispatches by the names in `commands.zig` only. A link by one of these names to the `hostname` program shows the NIS domain (`-y`), or for `dnsdomainname` the DNS domain (`-d`). Unlike hostname 3.25 it sets nothing: setting the NIS domain is not implemented, and the request must not change the host name. The help text is the reference's, so it still lists setting a NIS domain.
 4. **Setting the name was not exercised as root** in the differential suite (the suite never changes the host name). The code path is `sethostname(2)`; an unprivileged run shows the kernel's refusal.

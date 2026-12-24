@@ -22,7 +22,9 @@ Lookups by name or number in the files backend for every database listed in `get
 
 ## Deliberate deviations and gaps
 
-1. **Files, and nscd for accounts** (decisions 0004 and 0012). Anything glibc answers from DNS, LDAP, NIS, systemd-userdb or another NSS module is "not found" here, except passwd, group and initgroups keys that a running nscd can answer. `nsswitch.conf` is not read.
+1. **Sources** (decision 0014). On glibc every database is asked through NSS, as GNU getent does. On musl the files are read, and a `hosts` or `ahosts*` key that `/etc/hosts` does not hold is asked of musl's resolver; the rest comes from the files, with nscd for accounts (decision 0012); `-s` then knows only `files`. A build without libc reads the files.
+
+   With NSS, a user or group key too large for an id finds nothing (glibc wraps it, so that 4294967296 means root).
 2. **`-s`/`--service`:** only "files" returns anything; any other service answers as an empty source.
 3. **Shadow databases** read as empty for an unprivileged user, as glibc's files backend does.
 4. **Numbers too large for an id** (`passwd 4294967296`) are not found. glibc 2.43 wraps them, so that key prints root's entry. As in glibc, a passwd, group or services key is a number only when it is all digits, after optional blanks and "+"; "-0", which glibc reads as 0, is looked up as a name here.

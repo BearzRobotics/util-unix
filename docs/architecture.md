@@ -37,7 +37,7 @@ src/
     tty.zig          is-a-terminal and terminal name
     kill.zig         signal names and numbers, PID parsing, sending (decision 0013)
     uptime.zig       /proc/uptime and /proc/loadavg formats: line, -p, -s, JSON
-    getent.zig       getent databases (files backend)
+    getent.zig       getent databases
     hostname.zig     sethostname(2), /etc/hosts lookup, host-name file parsing
     utmp.zig         the Linux 384-byte utmp record
     localtime.zig    TZif zone (std.tz) to local calendar time
@@ -188,6 +188,8 @@ builtin. Undoing that means redesigning how state is passed, and has been left.
 - `-Dcommands=a,b` restricts the set; unknown names fail the build.
 - Adding a command: `src/lib/<name>.zig` (+ line in `root.zig`),
   `src/commands/<name>.zig`, then the name in `all` and `modules` in `commands.zig`.
-- Binaries are statically linked and do not use libc (`file zig-out/bin/id`).
+- Commands that look up users, groups or hosts, and `util-unix`, are linked with libc
+  (`uses_libc` in `build.zig`, decision 0014): dynamically with glibc, statically with musl.
+  The others are static and do not use libc (`file zig-out/bin/chmod`).
   Stripped ReleaseFast sizes are 245-306 KB per command (4.4-7.7 times GNU's);
   see docs/benchmarks/2026-11-07.md.

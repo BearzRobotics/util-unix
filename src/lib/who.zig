@@ -7,10 +7,11 @@
 //! both programs on synthetic utmp files (test/test_who.sh).
 //!
 //! Not supported: systemd-logind sessions (GNU who reads them when
-//! /var/run/utmp is missing) and `--lookup` (no DNS; the option is accepted
+//! /var/run/utmp is missing) and `--lookup` in a build without libc (the option is accepted
 //! and ignored).
 
 const std = @import("std");
+const nss = @import("nss.zig");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const utmp = @import("utmp.zig");
@@ -71,6 +72,8 @@ pub const Options = struct {
     my_line_only: bool = false,
     my_line: ?[]const u8 = null,
     style: TimeStyle = .classic,
+    /// --lookup: show a host by its canonical name, where libc can be asked.
+    lookup: bool = false,
     /// Current time, seconds since the epoch.
     now: i64,
 
@@ -172,6 +175,22 @@ pub fn ttyInfo(io: Io, line: []const u8) TtyInfo {
     };
 }
 
+/// A host's canonical name, or the host as recorded: what `--lookup` shows.
+pub const LookedUp = struct {
+    buf: [utmp.host_size]u8,
+
+    pub fn name(l: *LookedUp, host: []const u8) []const u8 {
+        if (!nss.resolver) return host;
+        var memory: [64 * 1024]u8 = undefined;
+        var fixed: std.heap.FixedBufferAllocator = .init(&memory);
+        const found = nss.canonicalHost(fixed.allocator(), host) catch return host;
+        // too long to be shown in a record: keep what was there
+        if (found.len > l.buf.len) return host;
+        @memcpy(l.buf[0..found.len], found);
+        return l.buf[0..found.len];
+    }
+};
+
 /// Write the report for the utmp-format `data`.
 pub fn write(io: Io, w: *Io.Writer, data: []const u8, zone: *const localtime.Zone, o: Options) Io.Writer.Error!void {
     if (o.count) return writeCount(w, data, o.mask_controls);
@@ -198,7 +217,9 @@ pub fn write(io: Io, w: *Io.Writer, data: []const u8, zone: *const localtime.Zon
                 const info = ttyInfo(io, found.line);
                 const state: u8 = if (!info.exists) '?' else if (info.group_writable) '+' else '-';
                 const idle = idleText(&ibuf, info.atime, o.now, boot);
-                const host = if (r.host.len > 0) std.fmt.bufPrint(&cbuf, "({s})", .{r.host}) catch unreachable else "";
+                var looked: LookedUp = undefined;
+                const name = if (o.lookup) looked.name(r.host) else r.host;
+                const host = if (name.len > 0) std.fmt.bufPrint(&cbuf, "({s})", .{name}) catch r.host else "";
                 try printLine(w, o, .{
                     .user = r.user,
                     .state = state,

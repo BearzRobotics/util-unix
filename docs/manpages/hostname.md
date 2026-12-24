@@ -91,7 +91,7 @@ See docs/compatibility/hostname.md. Decision 0006 records why this command is he
 
 # LIMITATIONS
 
-No DNS or NSS: names are completed from /etc/hosts only.
+Names come from the system's resolver: on glibc whatever /etc/nsswitch.conf names, on musl /etc/hosts, then DNS.
 
 # PERFORMANCE
 

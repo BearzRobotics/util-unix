@@ -16,6 +16,7 @@ const std = @import("std");
 const num = @import("../num.zig");
 const userdb = @import("../userdb.zig");
 const nscd = @import("../nscd.zig");
+const nss = @import("../nss.zig");
 const sys = @import("../../sys.zig");
 const osio = @import("osio.zig");
 const ast = @import("ast.zig");
@@ -194,6 +195,13 @@ pub fn evalArith(sh: *Shell, text: []const u8) Error!i64 {
 
 pub fn homeOf(sh: *Shell, a: Allocator, user: []const u8) ?[]const u8 {
     if (user.len == 0) return sh.getVar("HOME");
+    if (nss.nss) {
+        const found = nss.userByName(a, user) catch |e| {
+            _ = sh.oom(e);
+            return null;
+        };
+        return if (found) |entry| entry.dir else null;
+    }
     const data = std.Io.Dir.cwd().readFileAlloc(sh.env.io, "/etc/passwd", a, .limited(64 << 20)) catch |e| {
         if (e == error.OutOfMemory) _ = sh.oom(error.OutOfMemory);
         return null;

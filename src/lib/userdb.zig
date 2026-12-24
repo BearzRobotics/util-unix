@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later WITH Simple-Library-Usage-exception
-//! User and group databases: /etc/passwd and /etc/group, read directly, and
-//! for what they do not hold the name service cache daemon, if one is running
-//! (`nscd.zig`, docs/decisions/0012-accounts-from-nscd.md). No NSS module is
-//! loaded, which keeps the library free of libc.
+//! User and group databases. A program linked with glibc asks NSS, as GNU's
+//! programs do (`nss.zig`, docs/decisions/0014-name-services-through-libc.md).
+//! Otherwise /etc/passwd and /etc/group are read directly, and for what they
+//! do not hold the name service cache daemon, if one is running (`nscd.zig`,
+//! docs/decisions/0012-accounts-from-nscd.md).
 //!
 //! References: passwd(5), group(5), Linux man-pages. POSIX does not specify
 //! the file format, only the meaning of the fields.
@@ -13,6 +14,7 @@
 const std = @import("std");
 const num = @import("num.zig");
 const nscd = @import("nscd.zig");
+const nss = @import("nss.zig");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 
@@ -143,7 +145,8 @@ fn parseId(field: []const u8) ?u32 {
 
 /// In-memory copy of the two files. Entries returned by lookups borrow from
 /// it and are valid until `deinit`. The iterators list the files only; the
-/// lookups also ask the cache daemon. A Db is not for use by two threads.
+/// lookups also ask the cache daemon, or are NSS's altogether. A Db is not for
+/// use by two threads.
 pub const Db = struct {
     gpa: Allocator,
     passwd_text: []u8 = &.{},
@@ -175,6 +178,10 @@ pub const Db = struct {
             std.mem.eql(u8, paths.group, default_group_path);
         if (paths.nscd) |socket| if (own_files or !std.mem.eql(u8, socket, nscd.default_socket)) {
             db.remote = try Remote.create(gpa, socket);
+            // NSS has the files among its sources, and asks the daemon itself
+            if (nss.nss) {
+                if (own_files and std.mem.eql(u8, socket, nscd.default_socket)) db.remote.?.libc = true;
+            }
         };
         return db;
     }
@@ -212,6 +219,9 @@ pub const Db = struct {
     }
 
     pub fn userByName(db: *const Db, name: []const u8) ?Passwd {
+        if (nss.nss) {
+            if (db.remote) |remote| if (remote.libc) return remote.user(.user_by_name, name);
+        }
         var it = db.passwdIterator();
         while (it.next()) |e| if (std.mem.eql(u8, e.name, name)) return e;
         const remote = db.remote orelse return null;
@@ -219,6 +229,9 @@ pub const Db = struct {
     }
 
     pub fn userById(db: *const Db, uid: u32) ?Passwd {
+        if (nss.nss) {
+            if (db.remote) |remote| if (remote.libc) return remote.userNumbered(uid);
+        }
         var it = db.passwdIterator();
         while (it.next()) |e| if (e.uid == uid) return e;
         const remote = db.remote orelse return null;
@@ -227,6 +240,9 @@ pub const Db = struct {
     }
 
     pub fn groupByName(db: *const Db, name: []const u8) ?Group {
+        if (nss.nss) {
+            if (db.remote) |remote| if (remote.libc) return remote.group(.group_by_name, name);
+        }
         var it = db.groupIterator();
         while (it.next()) |e| if (std.mem.eql(u8, e.name, name)) return e;
         const remote = db.remote orelse return null;
@@ -234,6 +250,9 @@ pub const Db = struct {
     }
 
     pub fn groupById(db: *const Db, gid: u32) ?Group {
+        if (nss.nss) {
+            if (db.remote) |remote| if (remote.libc) return remote.groupNumbered(gid);
+        }
         var it = db.groupIterator();
         while (it.next()) |e| if (e.gid == gid) return e;
         const remote = db.remote orelse return null;
@@ -246,6 +265,9 @@ pub const Db = struct {
     /// order, then those only the cache daemon knows, without repeats. Caller
     /// frees the result with the Db's allocator.
     pub fn groupsOf(db: *const Db, user: []const u8, primary: u32) Allocator.Error![]u32 {
+        if (nss.nss) {
+            if (db.remote) |remote| if (remote.libc) return nss.groupsOf(db.gpa, user, primary);
+        }
         var out: std.ArrayList(u32) = .empty;
         errdefer out.deinit(db.gpa);
         try out.append(db.gpa, primary);
@@ -281,6 +303,8 @@ pub const Db = struct {
 const Remote = struct {
     arena: std.heap.ArenaAllocator,
     socket: []const u8,
+    /// Ask libc's NSS instead of the daemon.
+    libc: bool = false,
     users: std.StringHashMapUnmanaged(?Passwd) = .empty,
     groups: std.StringHashMapUnmanaged(?Group) = .empty,
 
@@ -293,6 +317,26 @@ const Remote = struct {
     fn destroy(remote: *Remote, gpa: Allocator) void {
         remote.arena.deinit();
         gpa.destroy(remote);
+    }
+
+    fn userNumbered(remote: *Remote, uid: u32) ?Passwd {
+        var buf: [10]u8 = undefined;
+        return remote.user(.user_by_id, std.fmt.bufPrint(&buf, "{d}", .{uid}) catch unreachable);
+    }
+
+    fn groupNumbered(remote: *Remote, gid: u32) ?Group {
+        var buf: [10]u8 = undefined;
+        return remote.group(.group_by_id, std.fmt.bufPrint(&buf, "{d}", .{gid}) catch unreachable);
+    }
+
+    /// The same question to NSS.
+    fn askLibc(a: Allocator, comptime Entry: type, request: nscd.Request, key: []const u8) Allocator.Error!?Entry {
+        if (Entry == Passwd) {
+            if (request == .user_by_name) return nss.userByName(a, key);
+            return nss.userById(a, std.fmt.parseInt(u32, key, 10) catch return null);
+        }
+        if (request == .group_by_name) return nss.groupByName(a, key);
+        return nss.groupById(a, std.fmt.parseInt(u32, key, 10) catch return null);
     }
 
     // A lookup has no error to give: out of memory reads as unknown, and the
@@ -320,8 +364,18 @@ const Remote = struct {
         const id = std.fmt.bufPrint(&buf, "{d}:{s}", .{ @backingInt(request), key }) catch return null;
         if (map.get(id)) |answer| return answer;
         const arena = remote.arena.allocator();
-        const found = ask(arena, remote.socket, request, key) catch return null;
-        const answer: ?Entry = if (found) |f| convert(Entry, f) else null;
+        var answer: ?Entry = null;
+        var asked = false;
+        if (nss.nss) {
+            if (remote.libc) {
+                answer = askLibc(arena, Entry, request, key) catch return null;
+                asked = true;
+            }
+        }
+        if (!asked) {
+            const found = ask(arena, remote.socket, request, key) catch return null;
+            if (found) |f| answer = convert(Entry, f);
+        }
         const kept = arena.dupe(u8, id) catch return answer;
         map.put(arena, kept, answer) catch {};
         return answer;

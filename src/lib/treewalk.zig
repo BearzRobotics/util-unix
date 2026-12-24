@@ -144,8 +144,11 @@ pub fn Stack(comptime Data: type) type {
             while (true) {
                 return parent.openDir(s.io, name, .{ .iterate = true, .follow_symlinks = follow }) catch |err| switch (err) {
                     error.ProcessFdQuotaExceeded, error.SystemFdQuotaExceeded => {
-                        if (s.closeOne(keep)) continue;
-                        return err;
+                        if (!s.closeOne(keep)) return err;
+                        // leave a few over from now on: a name lookup made
+                        // during the walk needs one, and fails silently
+                        s.max_open = @max(1, s.open_count -| 3);
+                        continue;
                     },
                     else => return err,
                 };

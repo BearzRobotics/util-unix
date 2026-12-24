@@ -5,9 +5,8 @@
 //! References: gethostname(2), sethostname(2), uname(2), hosts(5); the
 //! behavior of `hostname` 3.25 (the Debian/net-tools program) for the wrapper.
 //!
-//! Host name resolution uses /etc/hosts only (no DNS, no NSS), the same
-//! boundary as decision 0004 for the user databases. A name that is not in
-//! the file therefore cannot be completed to a fully qualified name here.
+//! The command asks NSS on glibc (decision 0014); elsewhere it searches the
+//! hosts file with the functions here first.
 
 const std = @import("std");
 const num = @import("num.zig");

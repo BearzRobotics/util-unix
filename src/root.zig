@@ -17,6 +17,8 @@ const treewalk = @import("lib/treewalk.zig");
 const tzrule = @import("lib/tzrule.zig");
 pub const userdb = @import("lib/userdb.zig");
 pub const nscd = @import("lib/nscd.zig");
+/// The name services of libc, where it is linked (decision 0014).
+pub const nss = @import("lib/nss.zig");
 pub const userspec = @import("lib/userspec.zig");
 pub const ownership = @import("lib/ownership.zig");
 pub const getent = @import("lib/getent.zig");

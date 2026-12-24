@@ -563,7 +563,7 @@ c "cd -P - in a removed directory does not use what it has freed" 'mkdir gone; c
 c "PS4 that reassigns itself and fails traces from a copy" '(PS4='"'"'$((PS4=1))$((1/0)) '"'"'; set -x; echo hi) >/dev/null 2>err; LC_ALL=C grep -c "$(printf "\252\252")" err' e
 # the shell reads 15 MB of comment-like commands, then says how large it is
 cat > "$TEST_TMP/size.sh" <<'SIZE'
-while read -r k v u; do case $k in VmRSS:) if [ "$v" -lt 9000 ]; then echo small; else echo "$v kB"; fi ;; esac; done < "/proc/$$/status"
+while read -r k v u; do case $k in VmRSS:) if [ "$v" -lt 11000 ]; then echo small; else echo "$v kB"; fi ;; esac; done < "/proc/$$/status"
 SIZE
 c "a script on stdin is not kept once it has run" 'line=": $(printf "%0200d" 0)"; i=0; while [ $i -lt 500 ]; do printf "%s\n" "$line"; i=$((i+1)); done > part; { j=0; while [ $j -lt 150 ]; do cat part; j=$((j+1)); done; cat '"$TEST_TMP"'/size.sh; } | sh' P
 c "a function may redefine itself while it runs" 'f() { f() { echo new $1; }; for w in old still; do echo $w $1; done; case $1 in x) echo end ;; esac; }; f x; f y'

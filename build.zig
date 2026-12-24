@@ -42,6 +42,22 @@ const Mode = enum {
 /// The commands with a file in data/structured.
 const described = [_][]const u8{ "chcon", "chgrp", "chmod", "chown", "getent", "groups", "id", "pinky", "stty", "uname", "uptime", "who" };
 
+/// The commands that look up users, groups or host names. They are linked with
+/// libc so that the system's name services answer them (decision 0014):
+/// glibc's NSS, or musl's resolver.
+const uses_libc = [_][]const u8{ "chgrp", "chown", "getent", "groups", "hostname", "id", "pinky", "sh", "uptime", "who" };
+
+fn linksLibc(target: std.Build.ResolvedTarget, names: []const []const u8) ?bool {
+    const t = target.result;
+    if (t.os.tag != .linux or !(t.abi.isGnu() or t.abi.isMusl())) return null;
+    for (names) |name| {
+        for (uses_libc) |wanted| {
+            if (std.mem.eql(u8, name, wanted)) return true;
+        }
+    }
+    return null;
+}
+
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
@@ -77,6 +93,7 @@ pub fn build(b: *std.Build) void {
                 .target = target,
                 .optimize = optimize,
                 .strip = strip,
+                .link_libc = linksLibc(target, &.{name}),
                 .imports = &.{.{ .name = "util_unix", .module = lib_mod }},
             }),
         });
@@ -97,6 +114,7 @@ pub fn build(b: *std.Build) void {
                 .target = target,
                 .optimize = optimize,
                 .strip = strip,
+                .link_libc = linksLibc(target, selected),
                 .imports = &.{.{ .name = "util_unix", .module = lib_mod }},
             }),
         });

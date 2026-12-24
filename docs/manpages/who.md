@@ -42,7 +42,7 @@ Where systemd is the init system, logind knows every login and /proc is not used
 
 **-T**, **-w**, **--mesg**, **--message**, **--writable**: add the terminal's message status (`+` writable, `-` not, `?` unknown).
 
-**--lookup**: accepted and ignored (no DNS).
+**--lookup**: show a host by its canonical name.
 
 **--json**: print the selected records as a JSON array, one object per line (not in GNU); with **-q**, {"users":[...],"count":n}. Fields: type, user, line, id, pid, host, time (epoch seconds), plus mesg, exit_termination and exit_status, or runlevel and previous, depending on the record type. Column options such as -H and -s do not apply.
 
