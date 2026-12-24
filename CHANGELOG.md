@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.0
 
 **Name services as GNU (decision 0014).** On glibc, `getent`, `hostname`, `id`, `groups`,
 `chown`, `chgrp`, `pinky`, `who`, `uptime` and `sh` (`~user`) now ask NSS, so
