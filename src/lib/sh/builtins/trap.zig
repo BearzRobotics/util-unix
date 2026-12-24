@@ -90,6 +90,10 @@ pub fn trapCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
         }
     } else if (std.mem.eql(u8, args[i], "-")) {
         i += 1;
+        if (i >= args.len) {
+            sh.diagBareK(.bad_trap, "-", "trap: -: bad trap");
+            return 1;
+        }
     } else if (parseNum(args[i]) != null) {
         // a lone number: reset those signals
     }

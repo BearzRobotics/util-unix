@@ -76,7 +76,7 @@ pub fn echoCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
     }
     if (go and newline) out.append(a, '\n') catch |oe| return sh.oom(oe);
     if (!sh.out(out.items)) {
-        sh.diagCmdK(.io_error, "I/O error", "echo", "I/O error", .{});
+        sh.diagCmdK(.io_error, "I/O error", "echo", "echo: I/O error", .{});
         return 1;
     }
     return 0;
@@ -115,7 +115,7 @@ fn printfRanged(sh: *Shell, s: []const u8, st: *u8, unsigned: bool) ?i64 {
         out = std.math.maxInt(i64);
     } else out = @intCast(mag);
     if (range) {
-        sh.diagCmdK(.printf_number, s, "printf", "{s}: Result too large", .{s});
+        sh.diagCmdK(.printf_number, s, "printf", "{s}: Numerical result out of range", .{s});
         st.* = 1;
     }
     return out;
@@ -243,7 +243,7 @@ const Run = struct {
     fn deliver(self: *Run) Allocator.Error!?u8 {
         const name = self.target orelse {
             if (self.sh.out(self.out.items)) return null;
-            self.sh.diagCmdK(.io_error, "I/O error", "printf", "I/O error", .{});
+            self.sh.diagCmdK(.io_error, "I/O error", "printf", "printf: I/O error", .{});
             return 1;
         };
         // a variable cannot hold a NUL: it ends there, as in bash
@@ -295,7 +295,8 @@ const Run = struct {
                     try body.appendSlice(self.a, text);
                 },
                 'b' => try self.escapedString(&body, arg orelse "", spec),
-                'c' => if (arg) |text| if (text.len > 0) try body.append(self.a, text[0]),
+                // an empty or missing operand writes a NUL (dash)
+                'c' => try body.append(self.a, if (arg) |text| (if (text.len > 0) text[0] else 0) else 0),
                 'd', 'i' => try self.signed(&body, arg, &spec),
                 'u', 'o', 'x', 'X' => try self.unsigned(&body, arg, &spec, conv),
                 'e', 'E', 'f', 'F', 'g', 'G', 'a', 'A' => try self.floating(&body, arg, spec, conv),
@@ -334,13 +335,10 @@ const Run = struct {
             try self.out.append(self.a, @truncate(v));
             return j - 1;
         }
-        if (fmt[j] == '"' or fmt[j] == '\'') {
-            try self.out.append(self.a, fmt[j]);
-        } else {
-            var escaped: std.ArrayList(u8) = .empty;
-            _ = try escapes(self.a, &escaped, fmt[at .. at + 2]);
-            try self.out.appendSlice(self.a, escaped.items);
-        }
+        // one that is not known stays as it is written, `\"` too (dash)
+        var escaped: std.ArrayList(u8) = .empty;
+        _ = try escapes(self.a, &escaped, fmt[at .. at + 2]);
+        try self.out.appendSlice(self.a, escaped.items);
         return at + 1;
     }
 

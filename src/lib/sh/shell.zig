@@ -84,15 +84,15 @@ pub const Option = struct {
 pub const long_options = [_]Option{
     .{ .name = "errexit", .letter = 'e', .flag = .errexit },
     .{ .name = "noglob", .letter = 'f', .flag = .noglob },
-    .{ .name = "ignoreeof", .flag = .ignoreeof },
+    .{ .name = "ignoreeof", .letter = 'I', .flag = .ignoreeof },
     .{ .name = "interactive", .letter = 'i', .flag = .interactive },
     .{ .name = "monitor", .letter = 'm', .flag = .monitor },
     .{ .name = "noexec", .letter = 'n', .flag = .noexec },
     .{ .name = "stdin", .letter = 's', .flag = .stdin_mode },
     .{ .name = "xtrace", .letter = 'x', .flag = .xtrace },
     .{ .name = "verbose", .letter = 'v', .flag = .verbose },
-    .{ .name = "vi", .flag = .vi },
-    .{ .name = "emacs", .flag = .emacs },
+    .{ .name = "vi", .letter = 'V', .flag = .vi },
+    .{ .name = "emacs", .letter = 'E', .flag = .emacs },
     .{ .name = "noclobber", .letter = 'C', .flag = .noclobber },
     .{ .name = "allexport", .letter = 'a', .flag = .allexport },
     .{ .name = "notify", .letter = 'b', .flag = .notify },
@@ -282,6 +282,11 @@ pub const Shell = struct {
     getopts_sub: usize = 0,
     /// `command -p`: searched instead of PATH while the one command is looked up
     lookup_path: ?[]const u8 = null,
+    /// `eval`, or the file `.` is reading: what the shell's own errors in it
+    /// are prefixed with (dash).
+    err_context: ?[]const u8 = null,
+    /// emacs is on only because an interactive shell chose it: `$-` leaves it out.
+    emacs_by_default: bool = false,
     /// in a new child, the signal mask to put back (see `jobs.forkInto`)
     fork_mask: ?sys.SignalMask = null,
     getopts_last_optind: usize = 1,
@@ -597,7 +602,9 @@ pub const Shell = struct {
         var buf: [2048]u8 = undefined;
         const msg = self.wholeMessage(&buf, fmt, args);
         defer if (msg.ptr != &buf) self.gpa.free(msg);
-        self.diagWith2(msg, false, .{ .kind = kind, .subject = subject orelse msg });
+        var whole: [2048]u8 = undefined;
+        const text = if (self.err_context) |c| std.fmt.bufPrint(&whole, "{s}: {s}", .{ c, msg }) catch msg else msg;
+        self.diagWith2(text, false, .{ .kind = kind, .subject = subject orelse msg });
     }
 
     /// The formatted message: in `buf` if it fits, else allocated (the caller

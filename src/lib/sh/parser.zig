@@ -1704,19 +1704,19 @@ pub const Parser = struct {
                 try self.aliasPending();
                 const p = try self.peek();
                 if (p.tag == .op and p.tag.op == .lparen) {
-                    const fname = if (w.len == 1 and w[0] == .text and lexer.isName(w[0].text)) w[0].text else return self.unexpected(p, null);
-                    if (lexer.isSpecialBuiltin(fname)) {
+                    const literal = if (w.len == 1 and w[0] == .text) w[0].text else "";
+                    _ = try self.next();
+                    try self.aliasPending();
+                    const c = try self.next();
+                    if (!(c.tag == .op and c.tag.op == .rparen)) return self.unexpected(c, ")");
+                    if (!lexer.isName(literal) or lexer.isSpecialBuiltin(literal)) {
                         const e = self.failK(.bad_function_name, "Syntax error: Bad function name", .{});
-                        self.diag.token = fname;
+                        self.diag.token = literal;
                         self.diag.line = t.line;
                         self.diag.col = self.colOf(t.start);
                         self.diag.end_col = self.colOf(t.end);
                         return e;
                     }
-                    _ = try self.next();
-                    try self.aliasPending();
-                    const c = try self.next();
-                    if (!(c.tag == .op and c.tag.op == .rparen)) return self.unexpected(c, ")");
                     try self.skipNewlinesAlias();
                     const bt = try self.peek();
                     const body = switch (bt.tag) {
@@ -1724,7 +1724,7 @@ pub const Parser = struct {
                         .op => |o| if (o == .lparen) try self.parseCommand() else return self.unexpected(bt, null),
                         else => return self.unexpected(bt, null),
                     };
-                    return self.mk(line, .{ .function = .{ .name = fname, .body = body } });
+                    return self.mk(line, .{ .function = .{ .name = literal, .body = body } });
                 }
             }
         }

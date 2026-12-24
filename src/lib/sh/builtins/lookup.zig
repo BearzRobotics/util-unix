@@ -88,7 +88,14 @@ pub fn commandCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
     }
     sh.no_die += 1;
     defer sh.no_die -= 1;
-    return exec.runArgs(sh, a, args[i..], true, lookup);
+    const st = exec.runArgs(sh, a, args[i..], true, lookup);
+    // An assignment, expansion or syntax error inside `eval` or `.` ends the
+    // command, not the shell; `exit` and `set -e` still end it (dash).
+    if (sh.flow == .exit_shell and !sh.explicit_exit) {
+        sh.flow = .none;
+        return sh.status;
+    }
+    return st;
 }
 
 pub fn hashCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
@@ -146,7 +153,7 @@ pub fn aliasCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
         } else if (sh.aliases.get(arg)) |v| {
             _ = sh.out(std.fmt.allocPrint(a, "{s}={s}\n", .{ arg, quoteSingle(a, v) catch |oe| return sh.oom(oe) }) catch |oe| return sh.oom(oe));
         } else {
-            sh.diagCmdK(.alias_not_found, arg, "alias", "{s} not found", .{arg});
+            sh.diagBareK(.alias_not_found, arg, std.fmt.allocPrint(a, "alias: {s} not found", .{arg}) catch "");
             st = 1;
         }
     }
@@ -177,7 +184,7 @@ pub fn unaliasCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
             sh.gpa.free(kv.key);
             sh.gpa.free(kv.value);
         } else {
-            sh.diagCmdK(.alias_not_found, arg, "unalias", "{s}: not found", .{arg});
+            sh.diagBareK(.alias_not_found, arg, std.fmt.allocPrint(a, "unalias: {s} not found", .{arg}) catch "");
             st = 1;
         }
     }

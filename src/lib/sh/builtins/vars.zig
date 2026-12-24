@@ -83,7 +83,7 @@ pub fn localCmd(sh: *Shell, _: Allocator, args: []const []const u8) u8 {
     }
     if (sh.func_depth == 0) {
         sh.diagCmdK(.not_in_function, "", "local", "not in a function", .{});
-        return 2;
+        return die(sh, 2);
     }
     for (args[1..]) |arg| {
         // `local -` restores the shell options when the function returns
@@ -188,7 +188,7 @@ pub fn shiftCmd(sh: *Shell, _: Allocator, args: []const []const u8) u8 {
 
 pub fn getoptsCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
     if (args.len < 3) {
-        sh.diagCmdK(.usage, null, "getopts", "usage: getopts optstring var [arg]", .{});
+        sh.diagCmdK(.usage, null, "getopts", "Usage: getopts optstring var [arg...]", .{});
         return 2;
     }
     for ([_][]const u8{ "OPTIND", "OPTARG" }) |v| {

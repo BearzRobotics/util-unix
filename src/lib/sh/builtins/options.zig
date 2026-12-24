@@ -20,12 +20,18 @@ fn monitorChanged(sh: *Shell, on: bool) void {
     if (on) _ = jobs.enable(sh, false) else jobs.disable(sh);
 }
 
+/// The two line editors exclude each other.
+fn editorChanged(sh: *Shell, name: []const u8, on: bool) void {
+    if (std.mem.eql(u8, name, "emacs")) sh.emacs_by_default = false;
+    if (on and std.mem.eql(u8, name, "vi")) sh.flags.emacs = false;
+    if (on and std.mem.eql(u8, name, "emacs")) sh.flags.vi = false;
+}
+
 /// Set the option named `name`; false when unknown.
 pub fn setNamedOption(sh: *Shell, name: []const u8, on: bool) bool {
     if (sh.flags.byName(name)) |p| {
         p.* = on;
-        if (on and std.mem.eql(u8, name, "vi")) sh.flags.emacs = false;
-        if (on and std.mem.eql(u8, name, "emacs")) sh.flags.vi = false;
+        editorChanged(sh, name, on);
         if (std.mem.eql(u8, name, "monitor")) monitorChanged(sh, on);
         return true;
     }
@@ -35,6 +41,8 @@ pub fn setNamedOption(sh: *Shell, name: []const u8, on: bool) bool {
 pub fn setOption(sh: *Shell, letter: u8, on: bool) bool {
     const p = sh.flags.byLetter(letter) orelse return false;
     p.* = on;
+    if (letter == 'V') editorChanged(sh, "vi", on);
+    if (letter == 'E') editorChanged(sh, "emacs", on);
     if (letter == 'm') monitorChanged(sh, on);
     return true;
 }

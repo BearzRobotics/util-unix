@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+`sh`, from an audit against dash (issue 1):
+- `set -e` also ends an interactive shell reading standard input.
+- `command eval` and `command .` contain assignment, expansion and syntax errors.
+- `local` outside a function ends the script.
+- A script without `#!` found through `PATH` has its whole path as `$0`; `-c` with no name has
+  the name the shell was invoked by, which diagnostics show too.
+- `-I`, `-V`, `-E`, and `-o` or `+o` with no name, are accepted. Signals the caller blocked are
+  unblocked. A directory or a closed standard input as the script reads as empty.
+- **Changed output:** `ulimit -a` and `kill -l` are laid out as dash's; `cd` without `HOME` is
+  silent with status 0; a job that does not exist is status 2; `umask +t` and `trap -` are
+  errors; `printf %c` of an empty operand writes a NUL and `printf` keeps `\"` as written.
+- Many diagnostics are worded and prefixed as dash's (`eval:` and sourced file names included).
+
 ## 0.9.0
 
 - New commands `kill` and `uptime` (decision 0013; reference procps-ng 4.0.4).

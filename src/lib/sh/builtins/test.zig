@@ -214,7 +214,6 @@ fn evalCounted(t: *T, args: []const []const u8) TestErr!bool {
             // error as above.
             if (eq(u8, args[0], "-a") and eq(u8, args[1], "-a")) return false;
             if (eq(u8, args[0], "-o") and eq(u8, args[1], "-o")) return true;
-            return t.fail("{s}: unexpected operator", .{args[0]});
         },
         3 => {
             if (T.binop(args[1])) |op| return t.evalBin(op, args[0], args[2]);
@@ -233,7 +232,8 @@ fn evalCounted(t: *T, args: []const []const u8) TestErr!bool {
     t.args = args;
     t.i = 0;
     const r = try t.oexpr();
-    if (t.i < args.len) return t.fail("{s}: unexpected operator", .{args[t.i]});
+    // dash names the last word it could use, not the first it could not
+    if (t.i < args.len) return t.fail("{s}: unexpected operator", .{args[t.i -| 1]});
     return r;
 }
 

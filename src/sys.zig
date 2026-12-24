@@ -707,6 +707,12 @@ pub fn blockSignals() SignalMask {
     return before;
 }
 
+/// Let every signal through, whatever the caller held back.
+pub fn clearSignalMask() void {
+    if (comptime !is_linux and !is_redox) return;
+    restoreMask(std.mem.zeroes(SignalMask));
+}
+
 pub fn restoreMask(mask: SignalMask) void {
     if (comptime is_redox) return rx.restoreMask(mask);
     if (comptime !is_linux) return;

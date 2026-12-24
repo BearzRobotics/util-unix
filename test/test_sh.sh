@@ -1455,6 +1455,39 @@ c "scripts: NUL bytes are ignored" 'printf "echo a\0b\n" > s; . ./s' B "POSIX le
 # on; they are excluded from the shellcheck hygiene check (shellcheck -s dash
 # rightly flags them) and compare only against references where it matters.
 
+# ---- the audit against dash (GitHub issue 1) ----
+cx "command eval contains an assignment error" 'readonly v=1; command eval "v=2" 2>/dev/null; echo after $?'
+cx "command eval contains an expansion error" 'command eval "echo \${u?bad}" 2>/dev/null; echo after $?'
+cx "command dot contains an assignment error" 'echo "v=2" > f; readonly v=1; command . ./f 2>/dev/null; echo after $?'
+cx "local outside a function ends the shell" 'local x=1 2>/dev/null; echo not reached'
+c "zero of a script without an interpreter line" 'echo "echo \${0##*/}" > s1; chmod +x s1; PATH=$PWD:$PATH; s1'
+cx "zero of such a script is the whole path" 'echo "case \$0 in /*) echo full;; *) echo bare;; esac" > s1; chmod +x s1; PATH=$PWD:$PATH; s1'
+cx "dash letters for ignoreeof, vi and emacs" 'sh -E -c "echo \$-"; sh -I -V -c "echo \$-"'
+c "cd without HOME" 'unset HOME; cd; echo $?'
+cx "kill -l lists every signal" 'kill -l'
+cx "kill -l of unnamed and real-time signals" 'kill -l 16; kill -l 32; kill -l 64; kill -l 162'
+cx "a job that does not exist is status 2" 'kill %3; echo $?; jobs %4; echo $?; fg; echo $?'
+cx "umask has no t" 'umask +t; echo $?'
+cx "trap with a lone dash" 'trap -; echo $?; trap -- -; echo $?'
+c "printf %c of an empty operand" 'printf "%c|" "" | od -c; printf "%c|" | od -c'
+cx "printf leaves an unknown quote escape" 'printf "a\\\"b\\'"'"'c\n"'
+c "set -v does not show strings" 'set -v; eval "echo ev"'
+cx "set -v shows what dot reads" 'echo "echo dot" > v; set -v; . ./v'
+cx "a directory as the script" 'mkdir d; sh d; echo $?'
+cx "a closed standard input" 'sh 0<&-; echo $?'
+cx "options listed by a last -o" 'echo "echo hi" | sh +o | grep -c "^set" >/dev/null; echo $?; echo "echo hi" | sh -o | tail -n 1'
+cx "a printf number out of range" 'printf "%d\n" 99999999999999999999'
+cx "unalias and alias of no alias" 'unalias nosuch; alias nosuch'
+cx "parameter not set or null" 'y=; echo ${y:?}'
+cx "assignment to a positional parameter" 'echo ${1=2}'
+cx "a write error names the builtin twice" 'echo x >/dev/full'
+cx "test names the last word it could use" '[ a b c ]; [ a b ]; [ a b c d ]; [ a -a ]; echo $?; [ a -o ]; echo $?'
+cx "the empty command name" '""; echo $?'
+cx "a function name that is none" 'a.b() { :; }'
+cx "errors in a file read by dot name it" 'printf "nope\nreadonly r=1\nr=2\n" > f; . ./f'
+cx "errors in eval name it" 'readonly r; eval "r=1"'
+c "nothing is left blocked" 'env --block-signal=INT sh -c "grep SigBlk /proc/self/status"'
+
 # ---- script on standard input is run incrementally (compared with dash only) ----
 stdin_case() {
     desc="$1"; input="$2"; shift 2
@@ -1472,6 +1505,10 @@ stdin_case() {
     fi
 }
 if [ -x /usr/bin/dash ] && [ -z "${SHCMP_DUMP:-}" ]; then
+    stdin_case "set -e ends an interactive shell on standard input" 'set -e
+false
+echo no
+' -i
     stdin_case "cat in the script sees the buffered rest" 'echo a; cat; echo b
 echo c
 '

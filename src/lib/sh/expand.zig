@@ -301,7 +301,10 @@ pub fn optionLetters(a: Allocator, sh: *const Shell) Allocator.Error![]const u8 
     var flags = sh.flags;
     var out: std.ArrayList(u8) = .empty;
     // the order `$-` gives them in
-    for ("ubaCvxsnmife") |letter| if (flags.byLetter(letter).?.*) try out.append(a, letter);
+    for ("ubaCEVvxsnmiIfe") |letter| {
+        if (letter == 'E' and sh.emacs_by_default) continue;
+        if (flags.byLetter(letter).?.*) try out.append(a, letter);
+    }
     return out.items;
 }
 
@@ -441,7 +444,7 @@ fn param(x: *X, p: *const ast.Param) Error!void {
         },
         .assign_default => {
             if (missing) {
-                if (!lexer.isName(p.name)) return fatal(sh, .cannot_assign, p.name, "{s}: cannot assign in this way", .{p.name});
+                if (!lexer.isName(p.name)) return fatal(sh, .cannot_assign, p.name, "{s}: bad variable name", .{p.name});
                 const v = try stringMode(sh, x.a, p.arg, false, false);
                 sh.setVar(p.name, v) catch |e| switch (e) {
                     error.ReadOnly => return fatal(sh, .readonly_assignment, p.name, "{s}: is read only", .{p.name}),
@@ -455,7 +458,7 @@ fn param(x: *X, p: *const ast.Param) Error!void {
             if (missing) {
                 const msg = try stringMode(sh, x.a, p.arg, false, false);
                 if (p.arg.len == 0) {
-                    if (p.colon) return fatal(sh, .parameter_error, null, "{s}: parameter null or not set", .{p.name});
+                    if (p.colon) return fatal(sh, .parameter_error, null, "{s}: parameter not set or null", .{p.name});
                     return fatal(sh, .unset_variable, p.name, "{s}: parameter not set", .{p.name});
                 }
                 // the script's own message: all of it

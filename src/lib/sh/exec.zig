@@ -34,6 +34,8 @@ const Allocator = std.mem.Allocator;
 pub const RunOpts = struct {
     /// Diagnostics for a syntax error are prefixed with this (e.g. `eval`).
     prefix: []const u8 = "",
+    /// False for a string (`-c`, `eval`, a trap): `set -v` shows what is read.
+    echo: bool = true,
 };
 
 fn aliasGet(ctx: *anyopaque, name: []const u8) ?[]const u8 {
@@ -96,7 +98,7 @@ pub fn runSource(sh: *Shell, src_in: []const u8, o: RunOpts) error{OutOfMemory}!
         const node = maybe orelse break;
         // (`p.pos` is no place in `src` once an alias has been put in)
         const end = src.len - @min(p.origTailLen(), src.len);
-        if (sh.flags.verbose and end > echoed) sh.errRaw(std.mem.trimStart(u8, src[echoed..end], "\n"));
+        if (o.echo and sh.flags.verbose and end > echoed) sh.errRaw(std.mem.trimStart(u8, src[echoed..end], "\n"));
         echoed = @max(echoed, end);
         if (sh.flags.noexec) continue;
         last = execNode(sh, node);
@@ -282,6 +284,8 @@ fn readMore(gpa: Allocator, buf: *std.ArrayList(u8), fd: i32, chunk: *[8192]u8) 
 
 /// The script cannot be read: the shell stops with a failure.
 fn readFailed(sh: *Shell) u8 {
+    const bad_descriptor = 9; // EBADF
+    if (sys.errno() == bad_descriptor) return sh.status;
     sh.diagK(.other, null, "error reading the script: {s}", .{sys.strerror(sys.errno())});
     sh.status = 2;
     sh.flow = .exit_shell;
@@ -359,7 +363,7 @@ pub fn checkTraps(sh: *Shell) void {
         sh.in_trap += 1;
         const saved_flow = sh.flow;
         sh.flow = .none;
-        _ = runSource(sh, copy, .{}) catch |oe| sh.oom(oe);
+        _ = runSource(sh, copy, .{ .echo = false }) catch |oe| sh.oom(oe);
         sh.in_trap -= 1;
         if (sh.flow == .none) {
             sh.flow = saved_flow;
@@ -377,7 +381,7 @@ pub fn runExitTrap(sh: *Shell) void {
     const saved = sh.status;
     sh.flow = .none;
     sh.trap_status = saved;
-    _ = runSource(sh, cmd, .{}) catch |oe| sh.oom(oe);
+    _ = runSource(sh, cmd, .{ .echo = false }) catch |oe| sh.oom(oe);
     if (sh.flow != .exit_shell) sh.status = saved;
 }
 
@@ -388,6 +392,7 @@ fn xerr(sh: *Shell, e: expand.Error) u8 {
         error.Fatal => return sh.status,
         error.OutOfMemory => {
             sh.diagK(.other, null, "out of memory", .{});
+            sh.explicit_exit = true;
             sh.flow = .exit_shell;
             sh.status = 2;
             return 2;
@@ -399,6 +404,8 @@ fn errexitCheck(sh: *Shell, st: u8, what: []const u8) void {
     if (st != 0 and sh.flags.errexit and sh.noerrexit == 0 and sh.flow == .none) {
         sh.flow = .exit_shell;
         sh.status = st;
+        // as `exit` does: an interactive shell ends too (dash)
+        sh.explicit_exit = true;
         // Rich and JSON styles say which command ended the shell; the posix
         // style stays silent (POSIX prints nothing here).
         var d: diagmod.Diagnostic = .{ .code = 4005, .kind = .errexit_exit, .severity = .warning, .label = sh.label, .line = sh.line, .column = sh.cur_col, .end_column = sh.cur_end_col, .subject = what, .posix = "", .source = sh.cur_src, .source_start = sh.cur_src_start };
@@ -1208,6 +1215,11 @@ fn reportMissing(sh: *Shell, name: []const u8, denied: bool) u8 {
         sh.diagK(.not_executable, name, "{s}: Permission denied", .{name});
         return 126;
     }
+    // dash says this of the empty name
+    if (name.len == 0) {
+        sh.diagK(.not_found, name, ": Permission denied", .{});
+        return 127;
+    }
     sh.diagK(.not_found, name, "{s}: not found", .{name});
     return 127;
 }
@@ -1507,7 +1519,7 @@ fn runInShell(sh: *Shell, a: Allocator, r: Resolved, args: []const []const u8, s
             st = b.run(sh, a, args);
             // output that could not be written fails the builtin (dash: status 1)
             if (sh.out_failed and st == 0) {
-                sh.diagCmdK(.io_error, "I/O error", args[0], "I/O error", .{});
+                sh.diagCmdK(.io_error, "I/O error", args[0], "{s}: I/O error", .{args[0]});
                 st = 1;
             }
         },
@@ -1672,7 +1684,7 @@ pub fn execScript(sh: *Shell, a: Allocator, path: []const u8, args: []const []co
         sh.diagK(.not_executable, args[0], "{s}: Exec format error", .{args[0]});
         sys.exit(126);
     }
-    const fresh = newShell(sh, args[0], assigns, vals) catch {
+    const fresh = newShell(sh, path, assigns, vals) catch {
         sh.diagK(.other, null, "out of memory", .{});
         sys.exit(2);
     };

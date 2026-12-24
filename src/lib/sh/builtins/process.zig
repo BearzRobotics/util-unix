@@ -25,6 +25,14 @@ pub fn timesCmd(sh: *Shell, a: Allocator, _: []const []const u8) u8 {
     return 0;
 }
 
+/// Signal `sig` as `kill -l` writes it (dash): its name, or the number where
+/// dash has none (0, SIGSTKFLT and the two the C library keeps).
+fn listedName(sig: u8, buf: *[12]u8) []const u8 {
+    const stkflt = 16;
+    if (sig != 0 and sig != stkflt) if (sys.signalName(sig, buf)) |name| return name;
+    return std.fmt.bufPrint(buf, "{d}", .{sig}) catch unreachable;
+}
+
 pub fn killCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
     var i: usize = 1;
     var sig: u8 = 15;
@@ -39,19 +47,22 @@ pub fn killCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
                 return 2;
             };
             const s: i64 = if (n > 128) n - 128 else n;
-            if (s <= 0 or s >= sys.nsig or (s >= sys.signal_names.len and s < sys.rtmin)) {
+            if (s <= 0 or s >= sys.nsig) {
                 sh.diagCmdK(.kill_error, null, "kill", "invalid signal number or exit status: {s}", .{args[i + 1]});
                 return 2;
             }
             var nb: [12]u8 = undefined;
-            out.print(a, "{s}\n", .{sys.signalName(@intCast(s), &nb).?}) catch |oe| return sh.oom(oe);
-        } else for (sys.signal_names[1..]) |nm| out.print(a, "{s}\n", .{nm}) catch |oe| return sh.oom(oe);
+            out.print(a, "{s}\n", .{listedName(@intCast(s), &nb)}) catch |oe| return sh.oom(oe);
+        } else for (0..sys.nsig) |s| {
+            var nb: [12]u8 = undefined;
+            out.print(a, "{s}\n", .{listedName(@intCast(s), &nb)}) catch |oe| return sh.oom(oe);
+        }
         _ = sh.out(out.items);
         return 0;
     }
     if (i < args.len and (std.mem.eql(u8, args[i], "-s") or std.mem.eql(u8, args[i], "-n"))) {
         if (i + 1 >= args.len) {
-            sh.diagCmdK(.usage, null, "kill", "usage: kill [-s sigspec | -signum | -sigspec] [pid | job]... or kill -l [exitstatus]", .{});
+            sh.diagCmdK(.usage, null, "kill", "No arg for {s} option", .{args[i]});
             return 2;
         }
         sig = sys.signalNumber(args[i + 1]) orelse {
@@ -68,7 +79,7 @@ pub fn killCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
     }
     if (i < args.len and std.mem.eql(u8, args[i], "--")) i += 1;
     if (i >= args.len) {
-        sh.diagCmdK(.usage, null, "kill", "usage: kill [-s sigspec | -signum | -sigspec] [pid | job]... or kill -l [exitstatus]", .{});
+        sh.diagCmdK(.usage, null, "kill", "Usage: kill [-s sigspec | -signum | -sigspec] [pid | job]... or\nkill -l [exitstatus]", .{});
         return 2;
     }
     var st: u8 = 0;
@@ -125,7 +136,7 @@ pub fn umaskCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
         const perm: u16 = @intCast(~sys.umaskGet() & 0o777);
         // (chmod also takes numbers after an operator; umask does not)
         const numbers = std.mem.indexOfAny(u8, args[i], "01234567") != null;
-        const np = (if (numbers) null else mode_mod.apply(args[i], perm, false, 0)) orelse {
+        const np = (if (numbers or std.mem.indexOfScalar(u8, args[i], 't') != null) null else mode_mod.apply(args[i], perm, false, 0)) orelse {
             sh.diagCmdK(.illegal_number, args[i], "umask", "Illegal mode: {s}", .{args[i]});
             return 2;
         };
@@ -143,7 +154,7 @@ pub fn umaskCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
 
 /// The limits `ulimit` knows: option letters (dash's, then those bash and
 /// busybox add), the Linux resource number and the unit.
-const Limit = struct { opt: u8, label: []const u8, res: u32, scale: u64, also: u8 = 0 };
+const Limit = struct { opt: u8, label: []const u8, res: u32, scale: u64, also: u8 = 0, listed: bool = true };
 const limits = [_]Limit{
     .{ .opt = 't', .label = "time(seconds)", .res = 0, .scale = 1 },
     .{ .opt = 'f', .label = "file(blocks)", .res = 1, .scale = 512 },
@@ -153,14 +164,14 @@ const limits = [_]Limit{
     .{ .opt = 'm', .label = "memory(kbytes)", .res = 5, .scale = 1024 },
     .{ .opt = 'l', .label = "locked memory(kbytes)", .res = 8, .scale = 1024 },
     .{ .opt = 'p', .label = "process", .res = 6, .scale = 1, .also = 'u' },
-    .{ .opt = 'n', .label = "nofiles(descriptors)", .res = 7, .scale = 1 },
+    .{ .opt = 'n', .label = "nofiles", .res = 7, .scale = 1 },
     .{ .opt = 'v', .label = "vmemory(kbytes)", .res = 9, .scale = 1024 },
     .{ .opt = 'w', .label = "locks", .res = 10, .scale = 1, .also = 'x' },
-    .{ .opt = 'i', .label = "pending signals", .res = 11, .scale = 1 },
-    .{ .opt = 'q', .label = "message queues(bytes)", .res = 12, .scale = 1 },
-    .{ .opt = 'e', .label = "nice", .res = 13, .scale = 1 },
+    .{ .opt = 'i', .label = "pending signals", .res = 11, .scale = 1, .listed = false },
+    .{ .opt = 'q', .label = "message queues(bytes)", .res = 12, .scale = 1, .listed = false },
+    .{ .opt = 'e', .label = "nice", .res = 13, .scale = 1, .listed = false },
     .{ .opt = 'r', .label = "rtprio", .res = 14, .scale = 1 },
-    .{ .opt = 'R', .label = "rttime(microseconds)", .res = 15, .scale = 1 },
+    .{ .opt = 'R', .label = "rttime(microseconds)", .res = 15, .scale = 1, .listed = false },
 };
 
 pub fn ulimitCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
@@ -202,12 +213,14 @@ pub fn ulimitCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
             sh.diagCmdK(.usage, null, "ulimit", "too many arguments", .{});
             return 2;
         }
-        // POSIX.1-2024 `ulimit -a`: every limit this shell knows, one per line
+        // POSIX.1-2024 `ulimit -a`: dash's limits in dash's layout; those only
+        // bash and busybox have are asked for by their letter
         var out: std.ArrayList(u8) = .empty;
         for (limits) |row| {
+            if (!row.listed) continue;
             const lim = sys.getrlimit(row.res) catch continue;
             const v = if (hard) lim.hard else lim.soft;
-            out.print(a, "-{c}: {s:<22}", .{ row.opt, row.label }) catch |oe| return sh.oom(oe);
+            out.print(a, "{s:<20} ", .{row.label}) catch |oe| return sh.oom(oe);
             if (v == sys.infinity) out.appendSlice(a, "unlimited\n") catch |oe| return sh.oom(oe) else out.print(a, "{d}\n", .{v / row.scale}) catch |oe| return sh.oom(oe);
         }
         _ = sh.out(out.items);

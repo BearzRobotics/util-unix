@@ -254,11 +254,14 @@ pub fn setup(sh: *Shell, s: *Session, gpa: Allocator) void {
     // before the job signals are ignored: a shell started in the background
     // has to be stoppable until it is brought to the foreground
     if (!jobs.enable(sh, true)) {
-        sh.diagBareK(.no_job_control, null, "can't access tty; job control turned off");
+        sh.diagK(.no_job_control, null, "0: can't access tty; job control turned off", .{});
         sh.flags.monitor = false;
     }
     sh.ignoreJobSignals();
-    if (!sh.flags.vi and !sh.flags.emacs) sh.flags.emacs = true;
+    if (!sh.flags.vi and !sh.flags.emacs) {
+        sh.flags.emacs = true;
+        sh.emacs_by_default = true;
+    }
     const term_env = sh.getVar("TERM") orelse "";
     s.use_editor = osio.isatty(sh.env.io, 0) and osio.isatty(sh.env.io, 2) and !std.mem.eql(u8, term_env, "dumb");
     var ed = readline.Editor.init(gpa, .{ .ctx = &s.term, .read = tRead, .write = tWrite, .size = tSize, .setRaw = tRaw });

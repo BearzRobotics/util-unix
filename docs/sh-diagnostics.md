@@ -52,10 +52,10 @@ Every message of sh has a stable code `SHxxxx`. This file is generated from `src
 | SH5011 | alias_not_found | 1 | `alias` or `unalias` named an alias that is not defined |
 | SH5012 | bad_limit | 2 | `ulimit` could not read or set the limit |
 | SH5013 | not_in_function | 2 | `local` was used outside a function |
-| SH5014 | no_such_job | 1 | A job specification names no job |
+| SH5014 | no_such_job | 2 | A job specification names no job |
 | SH5015 | no_job_control | 1 | Job control could not be enabled |
 | SH5016 | history_error | 1 | `fc` found no such history entry or history is off |
-| SH5017 | ambiguous_job | 1 | A job specification matches several jobs |
+| SH5017 | ambiguous_job | 2 | A job specification matches several jobs |
 | SH6001 | invocation_option | 2 | `sh` was started with an option it does not have |
 | SH6002 | missing_argument | 2 | `sh -c` or `-o` needs an argument |
 | SH7001 | lint_unquoted_expansion | 1 | An unquoted expansion is split into words and globbed |

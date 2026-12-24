@@ -49,7 +49,7 @@ pub fn jobsCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
             var err: jobs.SpecError = .none;
             const j = jobs.resolve(sh, spec, &err) orelse {
                 specError(sh, "jobs", spec, err);
-                st = 1;
+                st = 2;
                 continue;
             };
             // `%1 %1`, or `%1 %%`, is one job: it must be removed only once
@@ -90,7 +90,7 @@ fn resumeOne(sh: *Shell, cmd: []const u8, spec: []const u8, fg: bool) u8 {
     var err: jobs.SpecError = .none;
     const j = jobs.resolve(sh, spec, &err) orelse {
         specError(sh, cmd, spec, err);
-        return 1;
+        return 2;
     };
     // Without job control the terminal cannot be given to it, and a stop would
     // go unnoticed: the shell would wait for ever (dash fails too).
@@ -222,7 +222,7 @@ pub fn killJob(sh: *Shell, spec: []const u8, sig: u8) ?u8 {
     var err: jobs.SpecError = .none;
     const j = jobs.resolve(sh, spec, &err) orelse {
         specError(sh, "kill", spec, err);
-        return 1;
+        return 2;
     };
     if (j.grouped and j.pgid != 0) {
         sys.killpg(j.pgid, sig) catch {

@@ -9,9 +9,8 @@
 # The frozen files record our own output: this is a regression test, and dash is
 # run only for the status and output of the stability cases. The posix style
 # follows dash's wording except, on purpose, for these, where ours says more
-# (see the catalog, which gives dash's text): SH2006, SH5009, SH5010, SH5011;
-# SH5014 (status 1, dash 2) and SH5017 (our words and status 1); SH5016 (dash
-# has no fc).
+# (see the catalog, which gives dash's text): SH5014, SH5017 (our words);
+# SH5016 (dash has no fc).
 #
 #   sh test/test_sh_diag.sh            run
 #   sh test/test_sh_diag.sh freeze     rewrite the frozen files (review the diff!)
@@ -40,6 +39,8 @@ run_case() {
           (cd "$TMP/w" && SH_DIAGNOSTICS= NO_COLOR=1 "$OURS" --diagnostics="$2" --check -n s.sh > "$TMP/out" 2> "$TMP/err" < /dev/null; echo $? > "$TMP/rc");;
     *) (cd "$TMP/w" && SH_DIAGNOSTICS= NO_COLOR=1 "$OURS" --diagnostics="$2" -c "$1" > "$TMP/out" 2> "$TMP/err" < /dev/null; echo $? > "$TMP/rc");;
     esac
+    # as dash, sh names itself in messages the way it was invoked: here by path
+    sed "s|^$OURS: |sh: |" "$TMP/err" > "$TMP/err.named" && mv "$TMP/err.named" "$TMP/err"
 }
 
 while IFS='	' read -r code snippet; do

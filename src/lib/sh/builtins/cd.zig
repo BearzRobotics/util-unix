@@ -106,10 +106,8 @@ pub fn cdCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
             print = true;
         }
     } else {
-        dir = sh.getVar("HOME") orelse {
-            sh.diagCmdK(.other, null, "cd", "HOME not set", .{});
-            return 2;
-        };
+        // with no HOME the directory stays, and that is not an error (dash)
+        dir = sh.getVar("HOME") orelse ".";
     }
     // an empty operand is not an error (dash, FreeBSD sh): the directory stays
     if (dir.len == 0) return 0;

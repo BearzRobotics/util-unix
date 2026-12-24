@@ -39,11 +39,17 @@ Bold type is literal text. Italic or uppercase names are values you supply. A di
 -e
 : Exit when a command fails, except in the places POSIX lists (conditions of **if**, **while** and **until**, every part but the last of an **&&** or **||** list, and a pipeline negated with **!**).
 
+-E
+: Edit lines in emacs mode (**-o emacs**), as in dash; not POSIX.
+
 -f
 : Disable pathname expansion (noglob).
 
 -h
 : Accepted (hashall).
+
+-I
+: Do not leave on end of input (**-o ignoreeof**), as in dash; not POSIX.
 
 -i
 : Interactive shell (see INTERACTIVE USE). Also the default when neither **-c** nor a file is given and standard input and standard error are terminals.
@@ -57,8 +63,11 @@ Bold type is literal text. Italic or uppercase names are values you supply. A di
 -n
 : Read and parse but do not run (noexec). A syntax error still gives status 2.
 
+-V
+: Edit lines in vi mode (**-o vi**), as in dash; not POSIX.
+
 -o option, +o option
-: Turn an option on or off by name: allexport, debug, emacs, errexit, ignoreeof, interactive, monitor, noclobber, noexec, noglob, nolog, notify, nounset, pipefail, posix, privileged, stdin, verbose, vi, xtrace. **interactive** and **stdin** are the options **-i** and **-s**. **debug** and **privileged** are accepted for compatibility and have no effect (the privileged-mode behavior is chosen with the invocation option **-p**). **hashall** (**-h**) and **notify** (**-b**) are accepted letters; **-h** has no long name here. **posix** is described under EXTENSIONS. With no name, **-o** prints the settings and **+o** prints commands that restore them.
+: Turn an option on or off by name: allexport, debug, emacs, errexit, ignoreeof, interactive, monitor, noclobber, noexec, noglob, nolog, notify, nounset, pipefail, posix, privileged, stdin, verbose, vi, xtrace. **interactive** and **stdin** are the options **-i** and **-s**. **debug** and **privileged** are accepted for compatibility and have no effect (the privileged-mode behavior is chosen with the invocation option **-p**). **hashall** (**-h**) and **notify** (**-b**) are accepted letters; **-h** has no long name here. **posix** is described under EXTENSIONS. With no name, **-o** prints the settings and **+o** prints commands that restore them; as the last word of the command line they do so and the shell goes on.
 
 -s
 : Read commands from standard input. The operands are the positional parameters. With **-c**, see there.
@@ -174,7 +183,7 @@ Regular builtins:
 | command type hash | `command -v -V -p` |
 | echo printf | `echo` is dash's (XSI escapes, only `-n`); `printf` supports `d i u o x X c s b %` and the floating conversions `e E f F g G a A` (exact, round-half-even as C), flags, width, precision; `printf -v name` is an extension |
 | getopts read test [ | `read` takes `-r` and `-d delim` (POSIX) and `-p prompt`, `-n count`, `-s` and `-t seconds` (extensions); the POSIX argument-count rules for `test`, with `-a` and `-o` as binary operators between any two strings |
-| kill wait umask ulimit jobs fg bg fc | `umask` takes an octal or a symbolic mode (`umask u=rwx,g=rx,o=`, `-S` prints it); `ulimit` supports dash's -c -d -f -l -m -n -p -r -s -t -v -w and the -e -i -q -u -x -R of bash and busybox, with -S, -H and -a |
+| kill wait umask ulimit jobs fg bg fc | `umask` takes an octal or a symbolic mode (`umask u=rwx,g=rx,o=`, `-S` prints it); `ulimit` supports dash's -c -d -f -l -m -n -p -r -s -t -v -w and the -e -i -q -u -x -R of bash and busybox, with -S, -H and -a; **-a** lists dash's limits, in dash's layout. `cd` with **HOME** unset stays where it is. `kill -l` lists 0 to 64, by name where dash has one |
 | true false local | `local` is an extension |
 
 In a `case`, a list ended by `;&` instead of `;;` goes on into the next one (POSIX.1-2024).
@@ -284,10 +293,10 @@ Catalog (what each code means, an example that triggers it, and the dash message
 | SH5011 | alias_not_found | 1 | `unalias nosuch` | `unalias: nosuch not found` |
 | SH5012 | bad_limit | 2 | `ulimit -n 2000000000` | `ulimit: error setting limit (Operation not permitted)` |
 | SH5013 | not_in_function | 2 | `local x=1` | `local: not in a function` |
-| SH5014 | no_such_job | 1 | `fg` | `fg: No current job` |
+| SH5014 | no_such_job | 2 | `fg` | `fg: No current job` |
 | SH5015 | no_job_control | 1 | `(no terminal) sh -i < script.sh` | `can't access tty; job control turned off` |
 | SH5016 | history_error | 1 | `fc -l` | `fc: not found` |
-| SH5017 | ambiguous_job | 1 | `sleep 7 & sleep 8 & fg %sl` | `fg: %sl: Ambiguous` |
+| SH5017 | ambiguous_job | 2 | `sleep 7 & sleep 8 & fg %sl` | `fg: %sl: Ambiguous` |
 | SH6001 | invocation_option | 2 | `sh -Z` | `Illegal option -Z` |
 | SH6002 | missing_argument | 2 | `sh -c` | `-c requires an argument` |
 | SH7001 | lint_unquoted_expansion | 1 | `rm $file` | `(none)` |

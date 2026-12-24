@@ -109,7 +109,11 @@ pub fn eval(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
     const text = std.mem.join(a, " ", args[1..]) catch |oe| return sh.oom(oe);
     const saved_line = sh.line;
     defer sh.line = saved_line;
-    return exec.runSource(sh, text, .{ .prefix = "eval" }) catch 2;
+    const saved_context = sh.err_context;
+    sh.err_context = "eval";
+    defer sh.err_context = saved_context;
+    // `set -v` shows what is read, not the text of a string
+    return exec.runSource(sh, text, .{ .prefix = "eval", .echo = false }) catch 2;
 }
 
 pub fn dot(sh: *Shell, a: Allocator, args_in: []const []const u8) u8 {
@@ -156,7 +160,10 @@ pub fn dot(sh: *Shell, a: Allocator, args_in: []const []const u8) u8 {
     defer sh.line = saved_line;
     sh.source_depth += 1;
     defer sh.source_depth -= 1;
-    var st = exec.runSource(sh, text, .{}) catch 2;
+    const saved_context = sh.err_context;
+    sh.err_context = path;
+    defer sh.err_context = saved_context;
+    var st = exec.runSource(sh, text, .{ .prefix = path }) catch 2;
     if (sh.flow == .return_func) {
         sh.flow = .none;
         st = sh.status;

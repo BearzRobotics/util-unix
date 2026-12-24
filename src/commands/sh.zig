@@ -28,7 +28,11 @@ const usage_text = @embedFile("sh_help.txt");
 fn readScript(gpa: std.mem.Allocator, fd: i32) error{TooLarge}!?[]u8 {
     var data: std.ArrayList(u8) = .empty;
     defer data.deinit(gpa);
-    sys.readToEnd(gpa, fd, &data, sys.max_script_bytes) catch |e| return if (e == error.TooLarge) error.TooLarge else null;
+    const is_directory = 21; // EISDIR
+    sys.readToEnd(gpa, fd, &data, sys.max_script_bytes) catch |e| {
+        if (e == error.TooLarge) return error.TooLarge;
+        if (sys.errno() != is_directory) return null;
+    };
     return data.toOwnedSlice(gpa) catch null;
 }
 
@@ -99,6 +103,8 @@ pub fn main(ctx: cli.Context) u8 {
         .login = std.mem.startsWith(u8, ctx.invoked, "-"),
     };
     defer invocation.long_names.deinit(gpa);
+    // as dash: what the caller had blocked is not blocked for the script
+    sys.clearSignalMask();
     if (readArguments(ctx, &invocation)) |status| return status;
     // As dash and bash: run as the real user and group, unless -p. Before any
     // file the caller chose is opened or run.
@@ -138,6 +144,8 @@ pub fn main(ctx: cli.Context) u8 {
         if (!sh.builtins.setNamedOption(shell, o.name, o.on)) return illegalLongName(ctx, o);
     }
     shell.setParams(source.params) catch return outOfMemory(ctx);
+    // `-o` or `+o` with nothing after it lists the options, and the shell goes on
+    if (invocation.print_options) |as_commands| _ = sh.exec.runSource(shell, if (as_commands) "set +o" else "set -o", .{ .echo = false }) catch return outOfMemory(ctx);
     // a startup file that exits ends the shell before anything else runs
     if (invocation.login and !runProfiles(shell)) return shell.finish();
     return runSource(ctx, shell, source, invocation.check, look.style);
@@ -158,6 +166,8 @@ const Invocation = struct {
     style: ?diag.Style = null,
     style_auto: bool = true,
     color: ColorWhen = .auto,
+    /// `-o` or `+o` as the last word: list the options, `+o` as commands.
+    print_options: ?bool = null,
     /// `-o name` and `+o name`, in order.
     long_names: std.ArrayList(LongName) = .empty,
     /// What follows the options.
@@ -167,7 +177,7 @@ const ColorWhen = enum { auto, always, never };
 const LongName = struct { name: []const u8, on: bool };
 
 fn illegalLongName(ctx: cli.Context, o: LongName) u8 {
-    cli.warn(ctx, "Illegal option {s}o {s}", .{ if (o.on) "-" else "+", o.name });
+    cli.warn(ctx, "0: Illegal option {s}o {s}", .{ if (o.on) "-" else "+", o.name });
     return 2;
 }
 
@@ -263,8 +273,9 @@ fn letters(ctx: cli.Context, invocation: *Invocation, i: *usize) ?u8 {
         'o' => {
             i.* += 1;
             if (i.* >= ctx.args.len) {
-                argError(ctx, invocation.style orelse .posix, .missing_argument, "-o requires an argument", "-o requires an argument");
-                return 2;
+                invocation.print_options = !on;
+                i.* -= 1;
+                continue;
             }
             invocation.long_names.append(ctx.gpa, .{ .name = ctx.args[i.*], .on = on }) catch return outOfMemory(ctx);
         },
@@ -274,7 +285,7 @@ fn letters(ctx: cli.Context, invocation: *Invocation, i: *usize) ?u8 {
             var buf: [64]u8 = undefined;
             const option = std.fmt.bufPrint(&buf, "{c}{c}", .{ a[0], letter }) catch "-?";
             var message: [96]u8 = undefined;
-            argError(ctx, invocation.style orelse .posix, .invocation_option, option, std.fmt.bufPrint(&message, "Illegal option {s}", .{option}) catch "Illegal option");
+            argError(ctx, invocation.style orelse .posix, .invocation_option, option, std.fmt.bufPrint(&message, "0: Illegal option {s}", .{option}) catch "0: Illegal option");
             return 2;
         },
     };
@@ -311,12 +322,12 @@ fn findSource(ctx: cli.Context, invocation: *Invocation, argv0_buf: *[512]u8) un
     }
     if (commands) {
         if (rest.len == 0) {
-            argError(ctx, invocation.style orelse .posix, .missing_argument, "-c requires an argument", "-c requires an argument");
+            argError(ctx, invocation.style orelse .posix, .missing_argument, "-c requires an argument", "0: -c requires an argument");
             return .{ .exit = 2 };
         }
         const text = rest[0];
         rest = rest[1..];
-        var name: []const u8 = ctx.name;
+        var name: []const u8 = argv0(argv0_buf) orelse ctx.name;
         if (rest.len > 0) {
             name = rest[0];
             rest = rest[1..];
@@ -335,7 +346,8 @@ fn findSource(ctx: cli.Context, invocation: *Invocation, argv0_buf: *[512]u8) un
     const path = rest[0];
     const fd = sys.open(path, .{ .cloexec = true }, 0) catch {
         var buf: [512]u8 = undefined;
-        argError(ctx, invocation.style orelse .posix, .cannot_open_script, path, std.fmt.bufPrint(&buf, "0: Can't open {s}", .{path}) catch "Can't open script");
+        const e = sys.errno();
+        argError(ctx, invocation.style orelse .posix, .cannot_open_script, path, std.fmt.bufPrint(&buf, "0: cannot open {s}: {s}", .{ path, if (e == sys.E_NOENT) "No such file" else sys.strerror(e) }) catch "Can't open script");
         return .{ .exit = 127 };
     };
     defer sys.close(fd);
@@ -372,7 +384,7 @@ fn diagnosticsLook(ctx: cli.Context, invocation: Invocation) struct { style: dia
 /// the shell (`exit`, or an error that does), so nothing more is read.
 fn runFirst(ctx: cli.Context, shell: *sh.Shell, source: Source) ?u8 {
     const text = source.first orelse return null;
-    _ = shell.runString(text) catch return outOfMemory(ctx);
+    _ = sh.exec.runSource(shell, text, .{ .echo = false }) catch return outOfMemory(ctx);
     if (shell.exiting()) return shell.finish();
     // a `return` ends the text, not the shell
     shell.flow = .none;
@@ -418,7 +430,7 @@ fn runSource(ctx: cli.Context, shell: *sh.Shell, source: Source, check: bool, st
         },
     };
     if (check) return runCheck(ctx, shell, text, source.label, if (style == .posix) .gcc else style);
-    _ = shell.runString(text) catch return outOfMemory(ctx);
+    _ = sh.exec.runSource(shell, text, .{ .echo = source.from != .commands }) catch return outOfMemory(ctx);
     return shell.finish();
 }
 

@@ -1,2 +1,2 @@
-sh: 1: echo: I/O error
+sh: 1: echo: echo: I/O error
 rc=1

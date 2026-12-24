@@ -299,8 +299,8 @@ Where dash and FreeBSD sh disagree and ours matches neither (POSIX decides, or i
 | `command -v` of a non-executable file in PATH | prints it | skips it | skips it | XCU command: a utility found by the PATH search must be executable; the printed name differs in FreeBSD (absolute path) |
 | `type ./file` of a non-executable file | found | not found | not found | the same, by XCU 2.9.1.4 (a command name with a slash is executed as is) |
 | `trap 'exit' INT` default status inside the trap | the status of the last command | 130 | the status before the trap | XCU exit: "the status of the command before the trap action began" |
-| `kill -l` | one name per line, with numbers | one line | one name per line | XCU kill: the format is unspecified |
-| `${a:?word}`, `${1:=x}` error text | `a: word` | `bad variable name` | `a: word`, `cannot assign in this way` | wording is free (XCU 2.8.1); the status 2 and the exit agree |
+| `kill -l` | 0 to 64, one per line | one line | as dash | XCU kill: the format is unspecified |
+| `${a:?word}`, `${1:=x}` error text | `a: word` | `bad variable name` | `a: word`, `bad variable name` | wording is free (XCU 2.8.1); the status 2 and the exit agree |
 
 The cases marked P or recorded as varying in `test/test_sh.sh` (187 in all) carry the same classification in the table above.
 
