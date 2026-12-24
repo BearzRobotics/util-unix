@@ -8,7 +8,8 @@
 `util-unix`, are **dynamically linked** on glibc. The static musl archive reads `/etc/hosts` as
 before and asks musl (DNS) for names it does not hold. `who --lookup` and `pinky --lookup` now resolve, and
 `getent netgroup` and `-s` work on glibc. Debug builds of `sh` die by a signal sent to them.
-`stty -F` opens the device without waiting for carrier.
+`stty -F` opens the device without waiting for carrier. A static `getent ahosts*` leaves out
+the address families the host has no address in, as glibc does (not with `-A`).
 Releases add a `linux-x86_64-glibc` archive (glibc 2.28 or later) beside the static musl one.
 
 `sh`, from an audit against dash (issue 1):

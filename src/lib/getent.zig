@@ -23,6 +23,7 @@ const Allocator = std.mem.Allocator;
 const userdb = @import("userdb.zig");
 const nscd = @import("nscd.zig");
 const nss = @import("nss.zig");
+const netaddr = @import("netaddr.zig");
 const json = @import("json.zig");
 
 pub const Database = enum {
@@ -131,6 +132,13 @@ pub fn query(io: Io, gpa: Allocator, db: Database, key: ?[]const u8, opts: Optio
     }
     if (key == null and (db == .initgroups or db == .ethers)) return .enumeration_unsupported;
 
+    // AI_ADDRCONFIG as glibc applies it, for the lookups done here: what
+    // libc is asked, it filters itself.
+    var asked: View = .{ .db = db };
+    if (!libc and key != null and opts.addrconfig and opts.path == null) {
+        asked = narrowed(db, try configured(gpa)) orelse return .not_found;
+    }
+
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
     var text: []const u8 = "";
@@ -224,7 +232,7 @@ pub fn query(io: Io, gpa: Allocator, db: Database, key: ?[]const u8, opts: Optio
         .networks => any = try networks(&lines, search, w, j),
         .hosts => any = if (numericName(search)) |a| try numericHost(a, search.?, w, j) else try hosts(&lines, search, w, j),
         // Without a key glibc lists the hosts file like `hosts` does.
-        .ahosts, .ahostsv4, .ahostsv6 => any = if (search) |k| try addrinfo(io, &lines, k, db, w, j) else try hosts(&lines, null, w, j),
+        .ahosts, .ahostsv4, .ahostsv6 => any = if (search) |k| try addrinfo(io, &lines, k, asked, w, j) else try hosts(&lines, null, w, j),
         .ethers => any = try ethers(&lines, search, w, j),
         .aliases => any = try aliases(io, gpa, opts.dir orelse Io.Dir.cwd(), !libc, &lines, search, w, j),
         .initgroups => any = try initgroups(gpa, text, key.?, daemonSocket(opts), w, j),
@@ -235,7 +243,7 @@ pub fn query(io: Io, gpa: Allocator, db: Database, key: ?[]const u8, opts: Optio
     if (nss.resolver) {
         if (!nss.nss and !any and isHosts(db) and opts.path == null and !opts.files_only) if (key) |k| if (db != .hosts or !oddNumber(k)) {
             const arena = arena_state.allocator();
-            if (db != .hosts) return ahostsNss(arena, db, k, opts, w);
+            if (db != .hosts) return ahostsNss(arena, asked.db, k, opts, w);
             var found = std.mem.splitScalar(u8, try nss.lines(arena, db, key), '\n');
             any = try hosts(&found, null, w, j);
         };
@@ -258,6 +266,49 @@ fn isHosts(db: Database) bool {
 /// would read as an address.
 fn oddNumber(key: []const u8) bool {
     return inetAton(key) != null and Address.parse(key) == null;
+}
+
+/// Which families the host has an address in, the loopback not counted.
+const Families = struct { v4: bool = false, v6: bool = false };
+
+fn configured(gpa: Allocator) Allocator.Error!Families {
+    const all = netaddr.list(gpa) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        // cannot tell: leave nothing out
+        else => return .{ .v4 = true, .v6 = true },
+    };
+    defer gpa.free(all);
+    var has: Families = .{};
+    for (all) |a| if (!a.loopback()) switch (a.family) {
+        .ipv4 => has.v4 = true,
+        .ipv6 => has.v6 = true,
+    };
+    return has;
+}
+
+/// How an ahosts lookup is to be answered: as `db`, leaving out IPv4.
+const View = struct { db: Database, v6_only: bool = false };
+
+/// The view of `db` on a host with those families; null when nothing can be
+/// answered. `ahosts` keeps to the one family there is, and leaves nothing out
+/// when there is none.
+fn narrowed(db: Database, has: Families) ?View {
+    return switch (db) {
+        .ahostsv4 => if (has.v4) .{ .db = db } else null,
+        .ahostsv6 => if (has.v6) .{ .db = db } else null,
+        .ahosts => if (has.v4 == has.v6) .{ .db = db } else if (has.v4) .{ .db = .ahostsv4 } else .{ .db = db, .v6_only = true },
+        else => .{ .db = db },
+    };
+}
+
+test "ahosts keeps to the families the host has" {
+    const both: Families = .{ .v4 = true, .v6 = true };
+    try testing.expectEqual(View{ .db = .ahosts }, narrowed(.ahosts, both).?);
+    try testing.expectEqual(View{ .db = .ahosts }, narrowed(.ahosts, .{}).?);
+    try testing.expectEqual(View{ .db = .ahostsv4 }, narrowed(.ahosts, .{ .v4 = true }).?);
+    try testing.expectEqual(View{ .db = .ahosts, .v6_only = true }, narrowed(.ahosts, .{ .v6 = true }).?);
+    try testing.expect(narrowed(.ahostsv6, .{ .v4 = true }) == null);
+    try testing.expect(narrowed(.ahostsv4, .{}) == null);
 }
 
 /// -s SERVICE for `database`, where libc takes one (glibc).
@@ -957,17 +1008,19 @@ fn hosts(lines: *std.mem.SplitIterator(u8, .scalar), key: ?[]const u8, w: *Io.Wr
 }
 
 /// ahosts, ahostsv4, ahostsv6: one STREAM/DGRAM/RAW triple per address.
-fn addrinfo(io: Io, lines: *std.mem.SplitIterator(u8, .scalar), key: []const u8, db: Database, w: *Io.Writer, j: bool) !bool {
+fn addrinfo(io: Io, lines: *std.mem.SplitIterator(u8, .scalar), key: []const u8, view: View, w: *Io.Writer, j: bool) !bool {
     // an address answers for itself: the file is not consulted
     if (numericAddress(io, key)) |n| {
-        const shown = familyOf(n.addr, db) orelse return false;
+        if (view.v6_only and n.addr == .v4) return false;
+        const shown = familyOf(n.addr, view.db) orelse return false;
         try printAddrinfo(w, shown, n.scope, key, j);
         return true;
     }
     var any = false;
     while (nextHost(lines)) |e| {
         if (!hasName(e, key)) continue;
-        const shown = familyOf(e.addr, db) orelse continue;
+        if (view.v6_only and e.addr == .v4) continue;
+        const shown = familyOf(e.addr, view.db) orelse continue;
         var names = e.names;
         try printAddrinfo(w, shown, null, names.next().?, j);
         any = true;
