@@ -9,6 +9,7 @@
 before and asks musl (DNS) for names it does not hold. `who --lookup` and `pinky --lookup` now resolve, and
 `getent netgroup` and `-s` work on glibc. Debug builds of `sh` die by a signal sent to them.
 `stty -F` opens the device without waiting for carrier.
+Releases add a `linux-x86_64-glibc` archive (glibc 2.28 or later) beside the static musl one.
 
 `sh`, from an audit against dash (issue 1):
 - `set -e` also ends an interactive shell reading standard input.

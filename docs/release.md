@@ -12,13 +12,14 @@ it builds the archives as workflow artifacts and publishes nothing.
 | File | Target |
 |---|---|
 | `util-unix-VERSION-linux-x86_64.tar.gz` | x86_64-linux-musl (static) |
-| `SHA256SUMS` | checksum of the above |
+| `util-unix-VERSION-linux-x86_64-glibc.tar.gz` | x86_64-linux-gnu.2.28 (needs glibc 2.28 or later; NSS, decision 0014) |
+| `SHA256SUMS` | checksums of the above |
 
 Each archive holds one directory with `bin/` (all standalone commands and the `util-unix`
 multicall binary), `share/man/man1/` (the manual pages), `LICENSE`, `README.md` and
 `CHANGELOG.md`. Built with `-Doptimize=ReleaseSafe -Dstrip=true`.
 
-x86_64 is the only prebuilt package. Other targets (Linux aarch64, macOS, other architectures) build from source; no prebuilt macOS binaries are published
+x86_64 is the only architecture with prebuilt packages. Other targets (Linux aarch64, macOS, other architectures) build from source; no prebuilt macOS binaries are published
 because no maintainer owns a Mac, and they will be offered once a volunteer with a Mac steps up to
 test and maintain that platform. `ci.yml` cross-compiles Linux and macOS (compile check only; nothing is run).
 
@@ -35,7 +36,7 @@ test and maintain that platform. `ci.yml` cross-compiles Linux and macOS (compil
    `scripts/release-notes.sh X.Y.Z`.
 6. Update README, and the docs if platform status changed.
 7. Test packaging locally: `scripts/package.sh x86_64-linux-musl linux-x86_64 dist` (runs the
-   binary), then unpack and try it.
+   binary), and again with `x86_64-linux-gnu.2.28 linux-x86_64-glibc`; then unpack and try them.
 8. Commit, merge to `main`, then tag and push: `git tag -a vX.Y.Z -m "util-unix X.Y.Z"` and
    `git push origin main vX.Y.Z`. The workflow refuses a tag that differs from `build.zig.zon`.
 9. Watch the workflow; check the release page, `SHA256SUMS`, and download one Linux archive

@@ -24,6 +24,8 @@ jobs:
       matrix:
         include:
           - { target: x86_64-linux-musl,  label: linux-x86_64 }
+          # asks NSS for names (decision 0014); the version is the oldest glibc it runs on
+          - { target: x86_64-linux-gnu.2.28, label: linux-x86_64-glibc }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
@@ -59,7 +61,7 @@ jobs:
           cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS && cd ..
           {
             scripts/release-notes.sh "${GITHUB_REF_NAME}"
-            printf '\n%s\n' 'Prebuilt archive: Linux x86_64 (static musl). Other targets, Linux aarch64 included, build from source (zig build -Dtarget=...); no prebuilt macOS or Windows binaries are provided. Check downloads against SHA256SUMS.'
+            printf '\n%s\n' 'Prebuilt archives: Linux x86_64, static musl (linux-x86_64: runs anywhere; DNS but no NSS) and glibc 2.28 or later (linux-x86_64-glibc: names as nsswitch.conf has them). Other targets, Linux aarch64 included, build from source (zig build -Dtarget=...); no prebuilt macOS or Windows binaries are provided. Check downloads against SHA256SUMS.'
           } > notes.md
       - name: Publish
         env:

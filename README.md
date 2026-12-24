@@ -37,7 +37,8 @@ manual pages (Markdown, dkman layout, `docs/manpages/`) go to `share/man/man1/NA
 ## Download
 
 A prebuilt Linux x86_64 archive is attached to each [release](https://github.com/BearzRobotics/util-unix/releases):
-`util-unix-VERSION-linux-x86_64.tar.gz` (static musl), with `SHA256SUMS`. It holds `bin/` (every command
+`util-unix-VERSION-linux-x86_64.tar.gz` (static musl) and `util-unix-VERSION-linux-x86_64-glibc.tar.gz`
+(glibc 2.28 or later; names are looked up through NSS), with `SHA256SUMS`. Each holds `bin/` (every command
 plus the `util-unix` multicall binary) and `share/man/man1/`. Other targets, Linux aarch64 included,
 build from source with `zig build -Dtarget=...`.
 A glibc build links the commands that look up names dynamically, so that NSS answers them; a musl
