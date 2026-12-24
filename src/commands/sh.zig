@@ -24,14 +24,13 @@ const diag = sh.diag;
 
 const usage_text = @embedFile("sh_help.txt");
 
-/// The text of a script file; null when it cannot be read.
+/// The whole text of a script file, for `--check`; null when it cannot be read.
 fn readScript(gpa: std.mem.Allocator, fd: i32) error{TooLarge}!?[]u8 {
     var data: std.ArrayList(u8) = .empty;
     defer data.deinit(gpa);
-    const is_directory = 21; // EISDIR
     sys.readToEnd(gpa, fd, &data, sys.max_script_bytes) catch |e| {
         if (e == error.TooLarge) return error.TooLarge;
-        if (sys.errno() != is_directory) return null;
+        return null;
     };
     return data.toOwnedSlice(gpa) catch null;
 }
@@ -125,7 +124,7 @@ pub fn main(ctx: cli.Context) u8 {
         .ok => |found| found,
         .exit => |status| return status,
     };
-    defer if (source.from == .file) if (source.from.file) |text| gpa.free(text);
+    defer if (source.from == .file) sys.close(source.from.file.fd);
     if (source.from == .standard_input) invocation.flags.stdin_mode = true;
 
     const look = diagnosticsLook(ctx, invocation);
@@ -298,8 +297,8 @@ const Source = struct {
     from: union(enum) {
         commands: []const u8,
         standard_input,
-        /// The script's text, owned by the caller; null when it could not be read.
-        file: ?[]u8,
+        /// The open script, the caller's to close.
+        file: sh.exec.Script,
     },
     name: []const u8,
     label: []const u8 = "stdin",
@@ -350,13 +349,7 @@ fn findSource(ctx: cli.Context, invocation: *Invocation, argv0_buf: *[512]u8) un
         argError(ctx, invocation.style orelse .posix, .cannot_open_script, path, std.fmt.bufPrint(&buf, "0: cannot open {s}: {s}", .{ path, if (e == sys.E_NOENT) "No such file" else sys.strerror(e) }) catch "Can't open script");
         return .{ .exit = 127 };
     };
-    defer sys.close(fd);
-    const text = readScript(ctx.gpa, fd) catch {
-        var buf: [512]u8 = undefined;
-        argError(ctx, invocation.style orelse .posix, .cannot_open_script, path, std.fmt.bufPrint(&buf, "0: Can't read {s}: {s}", .{ path, sys.strerror(sys.errno()) }) catch "Can't read script: File too large");
-        return .{ .exit = 2 };
-    };
-    return .{ .ok = .{ .from = .{ .file = text }, .name = path, .label = path, .params = rest[1..] } };
+    return .{ .ok = .{ .from = .{ .file = sh.exec.scriptFrom(fd) }, .name = path, .label = path, .params = rest[1..] } };
 }
 
 fn interactiveOnTerminal(ctx: cli.Context, invocation: *Invocation) void {
@@ -417,20 +410,34 @@ fn runSource(ctx: cli.Context, shell: *sh.Shell, source: Source, check: bool, st
         };
         return shell.finish();
     }
-    const text: []const u8 = switch (source.from) {
-        .commands => |given| given,
-        .file => |read| read orelse {
-            cli.warn(ctx, "cannot read input", .{});
-            return 2;
+    switch (source.from) {
+        .commands => |text| {
+            if (check) return runCheck(ctx, shell, text, source.label, if (style == .posix) .gcc else style);
+            _ = sh.exec.runSource(shell, text, .{ .echo = false }) catch return outOfMemory(ctx);
+        },
+        .file => |script| {
+            // a directory reads as an empty script (dash, FreeBSD sh)
+            const directory = if (sys.fstat(script.fd)) |info| info.kind == .dir else |_| false;
+            if (check) {
+                const read = if (directory) ctx.gpa.alloc(u8, 0) catch return outOfMemory(ctx) else readScript(ctx.gpa, script.fd) catch {
+                    cli.warn(ctx, "cannot read input: File too large", .{});
+                    return 2;
+                };
+                const text = read orelse {
+                    cli.warn(ctx, "cannot read input", .{});
+                    return 2;
+                };
+                defer ctx.gpa.free(text);
+                return runCheck(ctx, shell, text, source.label, if (style == .posix) .gcc else style);
+            }
+            if (!directory) _ = shell.runScript(script) catch return outOfMemory(ctx);
         },
         // --check names a file, so this is not reached with one
         .standard_input => {
             cli.warn(ctx, "cannot read input", .{});
             return 2;
         },
-    };
-    if (check) return runCheck(ctx, shell, text, source.label, if (style == .posix) .gcc else style);
-    _ = sh.exec.runSource(shell, text, .{ .echo = source.from != .commands }) catch return outOfMemory(ctx);
+    }
     return shell.finish();
 }
 

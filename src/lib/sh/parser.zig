@@ -167,6 +167,8 @@ pub const Parser = struct {
     line_start: struct { src: ?[*]const u8 = null, len: usize = 0, off: usize = 0, start: usize = 0 } = .{},
     /// Commands and `$` expansions the one being read is inside.
     nest: u32 = 0,
+    /// The last `arithEnd` found a ")" that does not close the arithmetic.
+    arith_closed_wrong: bool = false,
 
     /// The parser, and all that walks its tree, recurse once per level. Input
     /// nested deeper than this is refused rather than left to overflow the
@@ -281,10 +283,12 @@ pub const Parser = struct {
         };
     }
 
-    fn unexpected(self: *Parser, t: Token, expecting: ?[]const u8) Error {
+    fn unexpected(self: *Parser, t: Token, wanted: ?[]const u8) Error {
         var nb: [32]u8 = undefined;
         const nm = tokenName(t.tag, &nb);
         self.line = t.line;
+        // dash names no expectation that is the very token found
+        const expecting: ?[]const u8 = if (wanted) |e| (if (nm.len == e.len + 2 and std.mem.eql(u8, nm[1 .. nm.len - 1], e)) null else e) else null;
         var err: Error = undefined;
         if (expecting) |e| {
             err = self.fail("Syntax error: {s} unexpected (expecting \"{s}\")", .{ nm, e });
@@ -844,6 +848,7 @@ pub const Parser = struct {
     /// begins. What is quoted does not count. With `commands`, a "$(" is
     /// skipped by parsing it.
     fn arithEnd(self: *Parser, start: usize, commands: bool) Error!?usize {
+        self.arith_closed_wrong = false;
         var depth: usize = 0;
         var i = start;
         while (i < self.src.len) : (i += 1) {
@@ -857,6 +862,7 @@ pub const Parser = struct {
                 ')' => {
                     if (depth == 0) {
                         const second = self.joined(i + 1);
+                        self.arith_closed_wrong = second < self.src.len and self.src[second] != ')';
                         return if (second < self.src.len and self.src[second] == ')') i else null;
                     }
                     depth -= 1;
@@ -902,8 +908,12 @@ pub const Parser = struct {
         // Counting parentheses is nearly always enough. Where it fails, read
         // each "$(...)" as the commands it is: "case a in a)" has a ")" that
         // closes nothing. (Not at once: nested, that would parse twice a level.)
-        const i = self.arithEnd(start, false) catch null orelse (try self.arithEnd(start, true)) orelse
+        const i = self.arithEnd(start, false) catch null orelse (try self.arithEnd(start, true)) orelse {
+            // when the text merely ran out, say so by the position: a script
+            // read piece by piece then reads on
+            if (!self.arith_closed_wrong) self.pos = self.src.len;
             return self.failOpen(.unterminated_arithmetic, "$((", opener, opener_line, "Syntax error: Missing '))'", .{});
+        };
         const text = self.src[start..i];
         var sub = Parser.init(self.a, text, self.diag);
         sub.aliases = self.aliases;

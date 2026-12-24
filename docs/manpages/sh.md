@@ -346,7 +346,7 @@ A script on standard input is read and run command by command, 8192 bytes at a t
 
 # LIMITATIONS
 
-A file that is taken in whole may be at most 256 MiB: a script file, a file read by **.**, a startup file and what the editor of **fc** leaves. A larger one is refused with "File too large". Commands read from standard input are read as they run and have no such limit, so a larger script can be run as **sh < file** (it then shares its standard input with the commands it runs).
+Script files, what **.** reads and standard input are read as they run, as in dash, so their size is not limited. A startup file, what the editor of **fc** leaves and a script given to **--check** are taken in whole and may be at most 256 MiB; a larger one is refused with "File too large".
 
 # SECURITY CONSIDERATIONS
 

@@ -109,10 +109,6 @@ pub fn runSource(sh: *Shell, src_in: []const u8, o: RunOpts) error{OutOfMemory}!
     return last;
 }
 
-/// Run a script read from descriptor `fd` incrementally, as dash does: a
-/// command is parsed and executed as soon as it is complete, so a command
-/// that reads standard input (`cat`, `read`) sees whatever the shell has not
-/// yet buffered. The shell reads 8192 bytes at a time, like dash.
 /// True when `text` ends in a backslash-newline: the line goes on.
 fn endsInContinuation(text: []const u8) bool {
     if (!std.mem.endsWith(u8, text, "\n")) return false;
@@ -123,10 +119,35 @@ fn endsInContinuation(text: []const u8) bool {
 /// How much of a script read from a descriptor is held on to after it has run.
 const stream_keep = 64 * 1024;
 
-pub fn runStream(sh: *Shell, fd: i32) error{OutOfMemory}!u8 {
+/// How much of a regular file the parser is shown to begin with.
+const first_window = 8192;
+
+pub const StreamOpts = struct {
+    /// Diagnostics for a syntax error are prefixed with this (`.`).
+    prefix: []const u8 = "",
+    /// What was already read from the descriptor.
+    initial: []const u8 = "",
+    /// Nothing but the shell reads this input (a regular file), so it may be
+    /// read ahead of the command being parsed.
+    ahead: bool = false,
+};
+
+/// Run a script read from descriptor `fd` incrementally, as dash does: a
+/// command is parsed and executed as soon as it is complete, so a command
+/// that reads standard input (`cat`, `read`) sees whatever the shell has not
+/// yet buffered. The shell reads 8192 bytes at a time, like dash. A script
+/// of any length takes the memory of its longest command, not of the file.
+pub fn runStream(sh: *Shell, fd: i32, o: StreamOpts) error{OutOfMemory}!u8 {
+    if (!sh.enter()) return 2;
+    defer sh.leave();
     const gpa = sh.gpa;
     var buf: std.ArrayList(u8) = .empty;
     defer buf.deinit(gpa);
+    for (o.initial) |c| if (c != 0) try buf.append(gpa, c);
+    // how much of a regular file the next parse sees; it doubles while the
+    // command is not complete, so that a long one is not parsed once for
+    // every 8192 bytes of it
+    var window: usize = first_window;
     var start: usize = 0;
     var line: u32 = 1;
     var eof = false;
@@ -161,7 +182,8 @@ pub fn runStream(sh: *Shell, fd: i32) error{OutOfMemory}!u8 {
         sh.cur_src_start = first_line;
         const unit = try shell.Unit.create(gpa);
         const a = unit.arena.allocator();
-        const text = a.dupe(u8, buf.items[start..]) catch {
+        const cut = o.ahead and buf.items.len - start > window;
+        const text = a.dupe(u8, if (cut) buf.items[start..][0..window] else buf.items[start..]) catch {
             unit.release();
             return error.OutOfMemory;
         };
@@ -176,10 +198,19 @@ pub fn runStream(sh: *Shell, fd: i32) error{OutOfMemory}!u8 {
             unit.release();
             return error.OutOfMemory;
         };
+        // all there is has been shown to the parser
+        const at_end = eof and !cut;
         const maybe = p.nextCommand() catch |e| switch (e) {
             error.Syntax => {
-                if (!eof and p.pos >= p.src.len) {
+                // an error in part of a file, or in text that stops within a
+                // line, may be the cut: show more first
+                if (!at_end and (o.ahead or p.pos >= p.src.len or !std.mem.endsWith(u8, p.src, "\n"))) {
                     unit.release();
+                    if (cut) {
+                        window *|= 2;
+                        continue;
+                    }
+                    if (o.ahead) window *|= 2;
                     eof = readMore(gpa, &buf, fd, &chunk) catch |re| switch (re) {
                         error.OutOfMemory => return error.OutOfMemory,
                         error.ReadFailed => return readFailed(sh),
@@ -189,9 +220,10 @@ pub fn runStream(sh: *Shell, fd: i32) error{OutOfMemory}!u8 {
                 sh.cur_src = buf.items;
                 sh.line = d.line;
                 sh.cur_src_start = first_line;
-                reportSyntax(sh, &d, "", buf.items);
+                reportSyntax(sh, &d, o.prefix, buf.items);
                 sh.status = 2;
-                sh.flow = .exit_shell;
+                // `command . bad` is a regular builtin call: it fails, the shell goes on
+                if (!(sh.no_die > 0 and o.prefix.len > 0)) sh.flow = .exit_shell;
                 unit.release();
                 return 2;
             },
@@ -201,8 +233,14 @@ pub fn runStream(sh: *Shell, fd: i32) error{OutOfMemory}!u8 {
             },
         };
         const tail = p.origTailLen();
-        const complete = eof or (p.pos < p.src.len) or (std.mem.endsWith(u8, p.src, "\n") and !endsInContinuation(p.src));
-        if (!eof and (maybe == null or !complete or p.warn_heredoc != null)) {
+        const complete = at_end or (p.pos < p.src.len) or (!cut and std.mem.endsWith(u8, p.src, "\n") and !endsInContinuation(p.src));
+        if (!at_end and (maybe == null or !complete or p.warn_heredoc != null)) {
+            if (cut) {
+                unit.release();
+                window *|= 2;
+                continue;
+            }
+            if (o.ahead) window *|= 2;
             // An open here-document cannot end before its delimiter has been
             // read: parsing again after every chunk would be quadratic. The
             // reads themselves are the same, so no more of the input is taken.
@@ -249,6 +287,8 @@ pub fn runStream(sh: *Shell, fd: i32) error{OutOfMemory}!u8 {
             checkTraps(sh);
         }
         unit.release();
+        window = first_window;
+        jobs.reap(sh);
         if (sh.flow != .none) break;
     }
     return last;
@@ -1641,7 +1681,7 @@ fn runExternal(sh: *Shell, a: Allocator, path: []const u8, args: []const []const
     for (s.assigns, vals) |asg, v| env.append(a, std.fmt.allocPrint(a, "{s}={s}", .{ asg.name, v }) catch sys.exit(2)) catch sys.exit(2);
     execProgram(sh, a, path, args, env.items);
     const e = sys.errno();
-    if (e == sys.E_NOEXEC) execScript(sh, a, path, args, s.assigns, vals);
+    if (e == sys.E_NOEXEC) execScript(sh, path, args, s.assigns, vals);
     if (e == sys.E_NOENT or e == sys.E_NOTDIR) {
         sh.diagK(.not_found, args[0], "{s}: not found", .{args[0]});
         sys.exit(127);
@@ -1673,11 +1713,16 @@ pub fn execProgram(sh: *Shell, a: Allocator, path: []const u8, args: []const []c
 /// becomes that shell, built afresh from the environment, so that none of the
 /// caller's state (a suppressed `set -e`, loop depth, `getopts` position, job
 /// control...) reaches the script. Does not return.
-pub fn execScript(sh: *Shell, a: Allocator, path: []const u8, args: []const []const u8, assigns: []const ast.Assign, vals: []const []const u8) noreturn {
-    const text = readFile(a, path) orelse {
+pub fn execScript(sh: *Shell, path: []const u8, args: []const []const u8, assigns: []const ast.Assign, vals: []const []const u8) noreturn {
+    const script = openScript(path) orelse {
         sh.diagK(.not_executable, args[0], "{s}: {s}", .{ args[0], sys.strerror(sys.errno()) });
         sys.exit(126);
     };
+    var first: [first_window]u8 = undefined;
+    const text = first[0 .. sys.read(script.fd, &first) catch {
+        sh.diagK(.not_executable, args[0], "{s}: {s}", .{ args[0], sys.strerror(sys.errno()) });
+        sys.exit(126);
+    }];
     // a file with NUL bytes in its first line is a binary, not a script
     const head = text[0 .. std.mem.indexOfScalar(u8, text, '\n') orelse text.len];
     if (std.mem.indexOfScalar(u8, head, 0) != null or std.mem.startsWith(u8, text, "\x7fELF")) {
@@ -1689,7 +1734,7 @@ pub fn execScript(sh: *Shell, a: Allocator, path: []const u8, args: []const []co
         sys.exit(2);
     };
     fresh.setParams(args[1..]) catch sys.exit(2);
-    const st = runSource(fresh, text, .{}) catch 2;
+    const st = runStream(fresh, script.fd, .{ .initial = text, .ahead = script.regular }) catch 2;
     childExit(fresh, if (fresh.flow == .exit_shell) fresh.status else st);
 }
 
@@ -1745,6 +1790,23 @@ pub fn runArgs(sh: *Shell, a: Allocator, args: []const []const u8, no_func: bool
         .host => |h| return h.run(h.ctx, sh, args),
         .function => |f| return callFunction(sh, f, args[1..]),
     }
+}
+
+pub const Script = struct { fd: i32, regular: bool };
+
+/// Open a script to be run from its descriptor, moved out of the way of the
+/// ones the script may redirect.
+pub fn openScript(path: []const u8) ?Script {
+    const low = sys.open(path, .{ .cloexec = true }, 0) catch return null;
+    return scriptFrom(low);
+}
+
+/// Take over `low`, an open script.
+pub fn scriptFrom(low: i32) Script {
+    const fd = sys.dupAbove(low, 10) catch low;
+    if (fd != low) sys.close(low);
+    const regular = if (sys.fstat(fd)) |info| info.kind == .file else |_| false;
+    return .{ .fd = fd, .regular = regular };
 }
 
 pub fn readFile(a: Allocator, path: []const u8) ?[]const u8 {

@@ -29,6 +29,10 @@ The other commands, from an audit against GNU (issue 2):
 Recorded gaps:
 - `sh` reports new mail (`MAIL`, `MAILPATH`) before a prompt; `printf %#g` is glibc's; in vi
   mode `;` and `,` after `t` or `T` go past a match next to the cursor.
+- `sh` reads script files and `.` as they run, so their size is no longer limited (the 256 MiB
+  limit stays for startup files, `fc` and `--check`). What a script appends to itself now runs.
+- Fixed: `sh < script` failed with "Missing '))'" or "Missing '}'" when such a construct fell
+  across two reads.
 - `stty` words a refused character format "Invalid argument" where GNU on glibc does.
 
 ## 0.9.0

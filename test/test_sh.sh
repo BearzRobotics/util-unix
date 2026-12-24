@@ -642,12 +642,15 @@ rc=0"
 must "with nothing to read, the status comes from the -c text" 'me=$(readlink /proc/$$/exe); "$me" -c -s "(exit 7)" </dev/null; echo $?' "7
 rc=0"
 
-# QUAL-12: a file read whole is at most 256 MiB (dash reads it as it goes)
-must "a sourced file without end is refused" 'command . /dev/zero 2>err; echo $?; grep -c "File too large" err' "2
-1
+# script files and `.` are read as they run (QUAL-12; dash)
+must "what a script appends to itself runs too" 'me=$(readlink /proc/$$/exe); printf "%s\n" "echo first" "echo \"echo appended\" >> s" > s; "$me" s' "first
+appended
 rc=0"
-must "so is a script file" 'me=$(readlink /proc/$$/exe); "$me" /dev/zero 2>err; echo $?; grep -c "File too large" err' "2
-1
+must "and what a sourced file appends to itself" 'printf "%s\n" "echo first" "echo \"echo appended\" >> s" > s; . ./s' "first
+appended
+rc=0"
+# a construct cut by the 8192 bytes the first read takes
+must "a command split between reads is read on" 'me=$(readlink /proc/$$/exe); for pad in 8160 8166 8172 8178 8184; do { printf "#%${pad}s\n" ""; echo "echo \$(( (1 + 2) * 3 )) \"\${u:-d e}\""; } > s; "$me" s; "$me" < s; done | sort | uniq -c | tr -s " "' " 10 9 d e
 rc=0"
 
 must "a wildcard that cannot be read does not run the command" 'mkdir -p g/a g/b; : > g/a/x; : > g/b/x; (ulimit -n 3; set -- g/*/x; echo "ran with $#") 2>err; echo $?; grep -c "cannot read the directory" err' "2

@@ -138,7 +138,7 @@ pub fn dot(sh: *Shell, a: Allocator, args_in: []const []const u8) u8 {
     if (sys.stat(path, true)) |info| {
         if (info.kind == .dir) return 0;
     } else |_| {}
-    const text = exec.readFile(a, path) orelse {
+    const script = exec.openScript(path) orelse {
         const e = sys.errno();
         sh.diagCmdK(.cannot_open, path, ".", "cannot open {s}: {s}", .{ path, if (e == sys.E_NOENT) "No such file" else sys.strerror(e) });
         return die(sh, 2);
@@ -163,7 +163,8 @@ pub fn dot(sh: *Shell, a: Allocator, args_in: []const []const u8) u8 {
     const saved_context = sh.err_context;
     sh.err_context = path;
     defer sh.err_context = saved_context;
-    var st = exec.runSource(sh, text, .{ .prefix = path }) catch 2;
+    defer sys.close(script.fd);
+    var st = exec.runStream(sh, script.fd, .{ .prefix = path, .ahead = script.regular }) catch 2;
     if (sh.flow == .return_func) {
         sh.flow = .none;
         st = sh.status;
@@ -223,7 +224,7 @@ pub fn execCmd(sh: *Shell, a: Allocator, args: []const []const u8) u8 {
     exec.execProgram(sh, a, path, rest, env);
     const e = sys.errno();
     if (had_ignored and !forked) sh.ignoreJobSignals();
-    if (e == sys.E_NOEXEC) exec.execScript(sh, a, path, rest, &.{}, &.{});
+    if (e == sys.E_NOEXEC) exec.execScript(sh, path, rest, &.{}, &.{});
     if (interactive_main) for (exec.interactive_signals) |sg| {
         // exec failed: the shell goes on as before
         if (sh.traps[sg]) |t| {

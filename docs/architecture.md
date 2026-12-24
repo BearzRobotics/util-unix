@@ -48,12 +48,15 @@ src/
     chcon.zig        chcon engine: walk, partial/full context, report events
     tzrule.zig       the POSIX TZ rule at the end of a TZif file
     json.zig         JSON string writing (--json output, sh diagnostics)
+    sessions.zig     who is logged in, from utmp or from logind and /proc
+    netaddr.zig      interface addresses over rtnetlink (hostname -I)
     num.zig          number parsing for user and system text (no `_`)
     sh.zig, sh/      the shell library (see "The shell")
   cli.zig            wrapper-side: Context, getopt-style matching, warn, errText,
                      quotef/quoteaf/quoteC (GNU C-locale quoting)
   sys.zig            direct system calls: signal set-up for the entry points
                      (decision 0003) and all of the shell's (decision 0011)
+  jsonin.zig         `--json-in`: the files to work on, from JSON records (decision 0007)
   ownership_cli.zig  wrapper shared by chown and chgrp
   identity_cli.zig   wrapper helper shared by id and groups
   commands.zig       registry: `all` + `modules` + get/find
@@ -169,9 +172,11 @@ Memory:
   freed one by one. The slice `getVar` returns is borrowed: it is good until
   that variable is next set or unset, so whatever must outlive an expansion or
   an assignment copies it first.
-- Bounds: a script read from standard input is let go as it runs; a file read
-  whole is at most 256 MiB (`sys.max_script_bytes`); syntax and word nesting
-  are limited (`Parser.max_nesting`).
+- Bounds: scripts, `.` files and standard input are run as they are read
+  (`exec.runStream`) and let go of behind; a regular file is shown to the parser
+  through a window that doubles while a command is incomplete. A file read whole
+  (startup files, `fc`, `--check`) is at most 256 MiB (`sys.max_script_bytes`);
+  syntax and word nesting are limited (`Parser.max_nesting`).
 
 The modules `shell`, `exec`, `builtins`, `jobs`, `jobcmd`, `history` and
 `expand` import one another, and `Shell` has some fields that serve a single

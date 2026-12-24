@@ -724,7 +724,12 @@ pub const Shell = struct {
 
     /// Run a script read incrementally from a descriptor (standard input).
     pub fn runFd(self: *Shell, fd: i32) RunError!u8 {
-        return exec.runStream(self, fd);
+        return exec.runStream(self, fd, .{});
+    }
+
+    /// Run a script file opened with `exec.openScript`, as it is read.
+    pub fn runScript(self: *Shell, script: exec.Script) RunError!u8 {
+        return exec.runStream(self, script.fd, .{ .ahead = script.regular });
     }
 
     /// Parse without running (the library half of `sh -n`).
