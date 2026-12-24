@@ -68,11 +68,11 @@ def case(desc, *steps, columns=None, rows=24, cols=80, lc="C"):
     g, gf = run_steps([GNU], steps, env, rows, cols)
     o, of = run_steps(OURS, steps, env, rows, cols)
     # A pseudo-terminal keeps 8 data bits, no parity and the receiver on. When a
-    # request asks otherwise, both programs fail with status 1 but GNU's glibc
-    # reports "Invalid argument" in some of these cases and "unable to perform
-    # all requested operations" in others; compare only the output and status.
+    # request asks otherwise, both programs fail with status 1. Ours words the
+    # error as GNU on glibc does; on musl compare only the output and status.
     pty_limited = {"parenb", "-cread", "cs5", "cs6", "cs7", "evenp", "parity", "oddp", "-pass8", "-litout", "-evenp", "-parity"}
-    limited = any(x in pty_limited for st in steps for x in st)
+    musl = os.path.exists("/lib/ld-musl-x86_64.so.1")
+    limited = musl and any(x in pty_limited for st in steps for x in st)
     ok = True
     for (a, b) in zip(g, o):
         if limited:

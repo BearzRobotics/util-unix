@@ -193,6 +193,8 @@ def vi_cases():
     v("a appends", "echo a" + ESC + "abc", "abc")
     v("A appends at end", "echo a" + ESC + "0Abc", "abc")
     v("I inserts at start", "abc" + ESC + "Iecho ", "abc")
+    v("; after t goes past the adjacent match", "echo aXbXc" + ESC + "05ltX;x", "aXXc")
+    v(", after T goes past the adjacent match", "echo aXbXcXd" + ESC + "FXTX,x", "aXbXXd")
     v("x deletes under cursor", "echo abcX" + ESC + "x", "abc")
     v("X deletes before cursor", "echo aXbc" + ESC + "8|X", "abc")
     v("dw", "echo xx abc" + ESC + "05ldw", "abc")
@@ -493,6 +495,20 @@ def input_and_history_cases():
         ok("ignoreeof ends when input is at end of file", p.stderr.count(b'to leave shell') == 10, "%d messages" % p.stderr.count(b"to leave shell"))
     except subprocess.TimeoutExpired:
         ok("ignoreeof ends when input is at end of file", False, "still running after 20 s")
+
+    # MAIL and MAILPATH, as dash
+    d = tempfile.mkdtemp(dir=TMP)
+    box = os.path.join(d, "box")
+    with open(box, "w") as f:
+        f.write("old\n")
+    os.utime(box, (10**9, 10**9))
+    diffcase("new mail", ["touch -d 1999-01-01 box", "echo a", "touch -d 2001-01-01 box", "echo b", "touch -d 2002-01-01 box", "echo c"],
+             shells=("dash",), env={"MAIL": box}, cwd=d)
+    with open(box, "w") as f:
+        f.write("old\n")
+    os.utime(box, (10**9, 10**9))
+    diffcase("MAILPATH with its own message", ["touch -d 1999-01-01 box", "MAILPATH='none:box%look in the box'", "echo a", "touch -d 2003-01-01 box", "echo b"],
+             shells=("dash",), env={"MAIL": box}, cwd=d)
 
     # SHI-03: re-running the oldest entry of a full history
     has("fc -s of the oldest entry when history is full",

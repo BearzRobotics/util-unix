@@ -102,6 +102,7 @@ pub fn main(ctx: cli.Context) u8 {
         return finish(ctx, &ow);
     }
 
+    const before = term;
     const need_set = switch (applySettings(ctx, ops.items, name, fd, &term, &ow)) {
         .need_set => |needed| needed,
         .failed => |status| return status,
@@ -110,7 +111,11 @@ pub fn main(ctx: cli.Context) u8 {
         st.setTermios(fd, &term, .drain) catch |e| return deviceError(ctx, name, e);
         const got = st.getTermios(fd) catch |e| return deviceError(ctx, name, e);
         if (!st.sameSettings(term, got)) {
-            cli.warn(ctx, "{f}: unable to perform all requested operations", .{cli.quotef(name)});
+            // glibc's tcsetattr fails with EINVAL when nothing at all changed
+            // and the character format was asked for (a pseudo-terminal)
+            if (st.refusedFormat(before, term, got)) {
+                cli.warn(ctx, "{f}: Invalid argument", .{cli.quotef(name)});
+            } else cli.warn(ctx, "{f}: unable to perform all requested operations", .{cli.quotef(name)});
             return 1;
         }
     }

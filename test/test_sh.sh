@@ -1308,6 +1308,7 @@ c "printf float huge and tiny" 'printf "%f\n%e\n%.20g\n" 1e30 1e-300 0.1' e
 c "printf float non-number" 'printf "%f\n" abc; echo "rc=$?"' e
 c "printf float partial" 'printf "%f\n" 1.5x; echo "rc=$?"' e
 c "printf float char code" "printf '%f\\n' \"'A\"" e
+c "printf %#g rounding out of the fixed form" 'printf "%#g %#.3g %#.1g %#G %#g\n" 999999.5 999.95 9.5 9999995 9.999995'
 c "printf float inf nan" 'printf "%f %e %g %F\n" inf -inf nan INF' e
 c "printf float hex input" 'printf "%f %f\n" 0x10 0x1p-2' e
 c "printf float missing argument" 'printf "%f|%e|%g\n"' e

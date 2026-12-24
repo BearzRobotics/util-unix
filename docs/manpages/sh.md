@@ -208,7 +208,7 @@ What follows is **not POSIX**. Scripts that use it will not run in every POSIX s
 
 # ENVIRONMENT
 
-HOME, PATH, IFS, PWD, OLDPWD, PS1, PS2, PS4, OPTIND, OPTARG, CDPATH, PPID, ENV, HISTFILE, HISTSIZE and FCEDIT are used or set as POSIX describes (TMOUT and MAIL are not implemented). PS4 is expanded (parameters, command substitution, arithmetic) each time it is printed.
+HOME, PATH, IFS, PWD, OLDPWD, PS1, PS2, PS4, OPTIND, OPTARG, CDPATH, PPID, ENV, HISTFILE, HISTSIZE and FCEDIT are used or set as POSIX describes (TMOUT, which dash lacks, is not implemented). An interactive shell says "you have mail" before a prompt when the file MAIL names, or one of the colon-separated files of MAILPATH (each with an optional **%**message), has a new modification time. PS4 is expanded (parameters, command substitution, arithmetic) each time it is printed.
 
 SH_DIAGNOSTICS (`posix`, `rich`, `json`, `gcc`) is the default of `--diagnostics`. Like every variable it is inherited: when it is set to `json`, a `sh -c` started by a script also prints JSON. An explicit `--diagnostics=STYLE` or `--color=WHEN` on the inner shell wins over the environment, and the colour setting is not inherited (it is decided from the terminal and NO_COLOR of each shell). NO_COLOR (any value that is not empty) turns colour, though not bold, off in `auto` mode. These variables change only what is written to standard error, never standard output or an exit status.
 

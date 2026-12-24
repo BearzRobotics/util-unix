@@ -215,11 +215,48 @@ pub const Session = struct {
     editor: readline.Editor,
     use_editor: bool,
     ignoreeof_count: u8 = 0,
+    mail: Mail = .{},
 
     pub fn deinit(self: *Session) void {
         self.editor.deinit();
         self.hist.deinit();
         self.sh.history = null;
+    }
+};
+
+/// New-mail notices before a prompt, as dash gives them (XCU sh, MAIL and
+/// MAILPATH): a message when a file's modification time is not the one last
+/// seen. The first look after either variable changes only records the times.
+const Mail = struct {
+    /// How many files of MAILPATH are watched (dash).
+    const max = 10;
+
+    times: [max]i64 = @splat(0),
+    /// Hash of the list the times belong to.
+    list: ?u64 = null,
+
+    fn check(m: *Mail, sh: *Shell) void {
+        const path_list = sh.getVar("MAILPATH");
+        const list = path_list orelse sh.getVar("MAIL") orelse "";
+        const hash = std.hash.Wyhash.hash(@intFromBool(path_list != null), list);
+        const changed = m.list != hash;
+        m.list = hash;
+        var entries = std.mem.splitScalar(u8, list, ':');
+        for (&m.times) |*seen| {
+            const entry = entries.next() orelse break;
+            const percent = std.mem.indexOfScalar(u8, entry, '%');
+            const path = entry[0 .. percent orelse entry.len];
+            if (path.len == 0) continue;
+            const info = sys.stat(path, true) catch {
+                seen.* = 0;
+                continue;
+            };
+            if (!changed and info.mtime_sec != seen.*) {
+                sh.errRaw(if (percent) |at| entry[at + 1 ..] else "you have mail");
+                sh.errRaw("\n");
+            }
+            seen.* = info.mtime_sec;
+        }
     }
 };
 
@@ -377,6 +414,7 @@ pub fn loop(s: *Session) u8 {
         // what arrived between commands; a SIGINT has nothing here to abandon
         if (signalAtPrompt(sh) == .exit) return finish(s);
         jobs.notify(sh);
+        s.mail.check(sh);
         s.hist.setMax(varNum(sh, "HISTSIZE") orelse history.default_size);
         var text: std.ArrayList(u8) = .empty;
         var first = true;

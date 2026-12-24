@@ -1171,6 +1171,12 @@ pub fn sameSettings(want: Termios, got: Termios) bool {
         inputSpeed(want) == inputSpeed(got) and outputSpeed(want) == outputSpeed(got);
 }
 
+/// Nothing changed from `before`, and the character size, parity or receiver
+/// asked for in `want` is not what the device reports.
+pub fn refusedFormat(before: Termios, want: Termios, got: Termios) bool {
+    return sameSettings(before, got) and (want.cflag ^ got.cflag) & (CSIZE | PARENB | CREAD) != 0;
+}
+
 pub const min_index = VMIN;
 pub const time_index = VTIME;
 

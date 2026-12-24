@@ -26,6 +26,11 @@ The other commands, from an audit against GNU (issue 2):
   `--reference` before it refuses `-u`, `-r`, `-t` or `-l` beside it.
 - A write error of `getent` or `hostname` is still reported, unlike theirs (documented).
 
+Recorded gaps:
+- `sh` reports new mail (`MAIL`, `MAILPATH`) before a prompt; `printf %#g` is glibc's; in vi
+  mode `;` and `,` after `t` or `T` go past a match next to the cursor.
+- `stty` words a refused character format "Invalid argument" where GNU on glibc does.
+
 ## 0.9.0
 
 - New commands `kill` and `uptime` (decision 0013; reference procps-ng 4.0.4).

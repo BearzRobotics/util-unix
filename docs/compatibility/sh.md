@@ -46,7 +46,8 @@ Lexer and parser for the complete POSIX grammar (incremental, one complete comma
 | History: HISTSIZE, HISTFILE (read at start, written at exit), `fc` with `-e -l -n -r -s`, ranges, `old=new`; format of FreeBSD sh | implemented |
 | Job control: process groups, terminal hand-off, `&`, `jobs -l -p`, `fg`, `bg`, `wait` for jobs, `kill %spec`, job specs (`%%` `%+` `%-` `%n` `%string` `%?string`), stop/continue states, finished-job notification before the prompt, `set -m` | implemented |
 | `history` utility, `!` history expansion | not provided (not POSIX; decision 0009 one mode only) |
-| TMOUT, MAIL checking, `bind`/inputrc style key customisation, vi `@` with multi-letter aliases | not implemented |
+| MAIL and MAILPATH notices before a prompt | as dash, except that each MAILPATH entry ends at its colon and a deleted file is silent (dash repeats earlier notices) |
+| TMOUT, `bind`/inputrc style key customisation, vi `@` with multi-letter aliases | not implemented (dash has none of them) |
 | Not testable without a human at a terminal: window-manager-driven resizing, terminals other than xterm-compatible ones, real login scripts | verified on a pseudo-terminal only |
 
 ## Known deviations and gaps
@@ -58,8 +59,7 @@ Lexer and parser for the complete POSIX grammar (incremental, one complete comma
 5. **Memory:** the syntax trees of programs that define functions are kept for the life of the shell; a long-running host that evals many function definitions grows.
 6. **Platform:** Linux only (raw `fork`, `execve`, `wait4`; docs/std-io-gaps.md rows 8-24). Other systems return errors from `sys.zig`.
 7. **Arithmetic:** no comma, `**`, `++`, `--` (dash does not have them either); `x=010` is octal; a literal out of the 64-bit range saturates (dash; FreeBSD sh wraps, POSIX leaves it undefined), a variable whose value is out of range is an error (dash and FreeBSD sh agree).
-8. **printf:** `%#g` of a value that rounds up into the exponent range (`printf '%#g' 999999.5`) prints `1.00000e+06`; glibc prints `1.e+06` (a glibc quirk). Everything else of `%e %f %g %a` was compared with dash on 1500 random values times 11 formats and on 1300 fixed cases without a difference. `%b` width for multibyte is not handled.
-9. **Alias corner cases** still open (listed in docs/compatibility/sh-corpora-failures.md): an alias whose value is empty or only blanks used as a whole command, an alias that expands to `(` or `)` pieces of a function definition, and alias text containing a here-document operator.
+8. **printf:** `%#g` follows glibc, `1.e+06` for a value rounded out of the fixed form. Everything else of `%e %f %g %a` was compared with dash on 1500 random values times 11 formats and on 1300 fixed cases without a difference. `%b` widths count bytes, as dash's.
 10. **Test oracle notes:** busybox ash and yash differ from dash in many diagnostics and builtins; only stdout and status of those are compared.
 
 Closed since the first record: floating `printf` conversions, `umask` symbolic modes, `trap -l`, `trap` in a subshell (reports the parent's traps, POSIX.1-2024; dash and FreeBSD sh print nothing, bash and yash agree with POSIX), an alias ending in a blank, a here-document ended by end of input (the body keeps exactly the text, dash and FreeBSD sh), scripts on standard input run command by command, the duplicated script name in the rich header, the caret of runtime errors (now the offending span), diagnostic kinds chosen at each construction site (no message-text classifier any more), SH4003 and SH5012 tests.

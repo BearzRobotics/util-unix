@@ -147,7 +147,7 @@ pub fn viMotion(self: *Editor, c: u21, count: usize, find_ch: ?u21) ?Target {
                 't' => 'T',
                 else => 't',
             };
-            return self.viFindRepeat(kind, f.ch, count);
+            return self.viFindRepeat(kind, f.ch, count, true);
         },
         else => return null,
     }
@@ -155,10 +155,12 @@ pub fn viMotion(self: *Editor, c: u21, count: usize, find_ch: ?u21) ?Target {
 
 pub fn viFind(self: *Editor, kind: u8, ch: u21, count: usize) ?Target {
     self.vi_find = .{ .kind = kind, .ch = ch };
-    return self.viFindRepeat(kind, ch, count);
+    return self.viFindRepeat(kind, ch, count, false);
 }
 
-pub fn viFindRepeat(self: *Editor, kind: u8, ch: u21, count: usize) ?Target {
+/// `again` is a repeat by `;` or `,`: after `t` or `T` it goes past a match
+/// next to the cursor, which would otherwise stop it for good.
+pub fn viFindRepeat(self: *Editor, kind: u8, ch: u21, count: usize, again: bool) ?Target {
     var tmp: [4]u8 = undefined;
     const n = std.unicode.utf8Encode(ch, &tmp) catch return null;
     const needle = tmp[0..n];
@@ -168,6 +170,7 @@ pub fn viFindRepeat(self: *Editor, kind: u8, ch: u21, count: usize) ?Target {
     switch (kind) {
         'f', 't' => {
             var q = self.nextBoundary(p);
+            if (again and kind == 't' and std.mem.startsWith(u8, s[q..], needle)) q += n;
             while (left > 0) {
                 const idx = std.mem.indexOfPos(u8, s, q, needle) orelse return null;
                 p = idx;
@@ -176,14 +179,14 @@ pub fn viFindRepeat(self: *Editor, kind: u8, ch: u21, count: usize) ?Target {
             }
             if (kind == 't') {
                 p = self.prevBoundary(p);
-                // a match right after the cursor leaves nowhere to go, for a
-                // repeat with `;` too
+                // a match right after the cursor leaves nowhere to go
                 if (p == self.cur) return null;
             }
             return .{ .pos = p, .inclusive = true };
         },
         else => {
             var q = p;
+            if (again and kind == 'T' and std.mem.endsWith(u8, s[0..q], needle)) q -= n;
             while (left > 0) {
                 if (q == 0) return null;
                 const idx = std.mem.lastIndexOf(u8, s[0..q], needle) orelse return null;

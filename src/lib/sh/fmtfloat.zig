@@ -263,7 +263,10 @@ pub fn format(a: Allocator, x: f64, spec: Spec) Allocator.Error!Result {
                 try fixed(a, &out, d, @intCast(@as(i32, @intCast(p)) - 1 - x10), spec.alt);
                 if (!spec.alt) stripZeros(&out, false);
             } else {
-                _ = try scientific(a, &out, d, p - 1, spec.alt, upper);
+                // glibc writes "1.e+06" for `%#g` when it was the rounding
+                // that took the value out of the fixed form (dash shows it)
+                const rounded_out = spec.alt and x10 == @as(i32, @intCast(p)) and d.point - 1 < x10;
+                _ = try scientific(a, &out, d, if (rounded_out) 0 else p - 1, spec.alt, upper);
                 if (!spec.alt) stripZeros(&out, true);
             }
         },
