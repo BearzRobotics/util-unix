@@ -1311,7 +1311,9 @@ c "printf float huge and tiny" 'printf "%f\n%e\n%.20g\n" 1e30 1e-300 0.1' e
 c "printf float non-number" 'printf "%f\n" abc; echo "rc=$?"' e
 c "printf float partial" 'printf "%f\n" 1.5x; echo "rc=$?"' e
 c "printf float char code" "printf '%f\\n' \"'A\"" e
-c "printf %#g rounding out of the fixed form" 'printf "%#g %#.3g %#.1g %#G %#g\n" 999999.5 999.95 9.5 9999995 9.999995'
+# (ours is glibc's, whatever the libc: musl, and dash on it, write 1.00000e+06)
+must "printf %#g rounding out of the fixed form" 'printf "%#g %#.3g %#.1g %#G %#g\\n" 999999.5 999.95 9.5 9999995 9.999995' "1.e+06 1.e+03 1.e+01 1.00000E+07 10.0000
+rc=0"
 c "printf float inf nan" 'printf "%f %e %g %F\n" inf -inf nan INF' e
 c "printf float hex input" 'printf "%f %f\n" 0x10 0x1p-2' e
 c "printf float missing argument" 'printf "%f|%e|%g\n"' e
@@ -1468,8 +1470,11 @@ c "zero of a script without an interpreter line" 'echo "echo \${0##*/}" > s1; ch
 cx "zero of such a script is the whole path" 'echo "case \$0 in /*) echo full;; *) echo bare;; esac" > s1; chmod +x s1; PATH=$PWD:$PATH; s1'
 cx "dash letters for ignoreeof, vi and emacs" 'sh -E -c "echo \$-"; sh -I -V -c "echo \$-"'
 c "cd without HOME" 'unset HOME; cd; echo $?'
+# (on musl, dash counts real-time signals from 35 and words errno its own way)
+if ! ldd --version 2>&1 | grep -q '^musl'; then
 cx "kill -l lists every signal" 'kill -l'
 cx "kill -l of unnamed and real-time signals" 'kill -l 16; kill -l 32; kill -l 64; kill -l 162'
+fi
 cx "a job that does not exist is status 2" 'kill %3; echo $?; jobs %4; echo $?; fg; echo $?'
 cx "umask has no t" 'umask +t; echo $?'
 cx "trap with a lone dash" 'trap -; echo $?; trap -- -; echo $?'
@@ -1480,7 +1485,9 @@ cx "set -v shows what dot reads" 'echo "echo dot" > v; set -v; . ./v'
 cx "a directory as the script" 'mkdir d; sh d; echo $?'
 cx "a closed standard input" 'sh 0<&-; echo $?'
 cx "options listed by a last -o" 'echo "echo hi" | sh +o | grep -c "^set" >/dev/null; echo $?; echo "echo hi" | sh -o | tail -n 1'
+if ! ldd --version 2>&1 | grep -q '^musl'; then
 cx "a printf number out of range" 'printf "%d\n" 99999999999999999999'
+fi
 cx "unalias and alias of no alias" 'unalias nosuch; alias nosuch'
 cx "parameter not set or null" 'y=; echo ${y:?}'
 cx "assignment to a positional parameter" 'echo ${1=2}'
@@ -1490,7 +1497,8 @@ cx "the empty command name" '""; echo $?'
 cx "a function name that is none" 'a.b() { :; }'
 cx "errors in a file read by dot name it" 'printf "nope\nreadonly r=1\nr=2\n" > f; . ./f'
 cx "errors in eval name it" 'readonly r; eval "r=1"'
-c "nothing is left blocked" 'env --block-signal=INT sh -c "grep SigBlk /proc/self/status"'
+must "nothing is left blocked" 'env --block-signal=INT sh -c "grep SigBlk /proc/self/status"' "SigBlk:	0000000000000000
+rc=0"
 
 # ---- script on standard input is run incrementally (compared with dash only) ----
 stdin_case() {

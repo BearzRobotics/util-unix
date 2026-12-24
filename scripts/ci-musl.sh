@@ -2,10 +2,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Build and test on a real musl system, a throwaway Alpine container: the build
 # and the unit tests run there natively, then the behavioural suites. Alpine's
-# GNU coreutils (9.7 in 3.22) is the reference. Four commands have none here, so
+# GNU coreutils (9.7 in 3.22) is the reference. Some commands have none here, so
 # their suites are skipped (ci-suites.sh runs them): getent is glibc's, Alpine has
 # no GNU groups or Debian hostname, and GNU who prints nothing on musl, which has
 # no utmp. Its kill is util-linux's or busybox's, not procps (test_kill.sh skips).
+# Its procps uptime has no utmp or logind to count users from (ci-suites.sh runs it).
 #
 # /zig must hold a Zig toolchain (the zig binary with its lib directory):
 #   docker run --rm --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
@@ -42,7 +43,7 @@ export ZIG_GLOBAL_CACHE_DIR=/tmp/zig-cache-global
 echo "== native build and unit tests on Alpine $(cat /etc/alpine-release) (musl)"
 /zig/zig build -Doptimize=ReleaseSafe
 /zig/zig build test --summary all
-env -u NO_COLOR TERM=xterm LANG=C.UTF-8 UU_REQUIRE_SANDBOX=1 UU_NO_REFERENCE="getent groups hostname who kill" \
+env -u NO_COLOR TERM=xterm LANG=C.UTF-8 UU_REQUIRE_SANDBOX=1 UU_NO_REFERENCE="getent groups hostname who kill uptime" \
     sh test/run_all_tests.sh'
 
 echo "== sh with differing real and effective ids (needs root)"
