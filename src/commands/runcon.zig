@@ -31,6 +31,16 @@ const long_options = [_]cli.Long(Option){
     .{ .name = "version", .tag = .version },
 };
 
+/// Take a part of the context, which GNU lets be given once.
+fn once(ctx: cli.Context, slot: *?[]const u8, value: []const u8, what: []const u8) bool {
+    if (slot.* != null) {
+        cli.warn(ctx, "multiple {s}", .{what});
+        return false;
+    }
+    slot.* = value;
+    return true;
+}
+
 pub fn main(ctx: cli.Context) u8 {
     var compute = false;
     var comps: sel.Components = .{};
@@ -55,10 +65,10 @@ pub fn main(ctx: cli.Context) u8 {
             };
             switch (option.tag) {
                 .compute => compute = true,
-                .type => comps.type = option.value,
-                .user => comps.user = option.value,
-                .role => comps.role = option.value,
-                .range => comps.range = option.value,
+                .type => if (!once(ctx, &comps.type, option.value.?, "types")) return 125,
+                .user => if (!once(ctx, &comps.user, option.value.?, "users")) return 125,
+                .role => if (!once(ctx, &comps.role, option.value.?, "roles")) return 125,
+                .range => if (!once(ctx, &comps.range, option.value.?, "levelranges")) return 125,
                 .help => return if (cli.writeStdout(ctx, help_text)) 0 else 125,
                 .version => return if (cli.printVersion(ctx)) 0 else 125,
             }
@@ -78,12 +88,13 @@ pub fn main(ctx: cli.Context) u8 {
                         }
                         break :blk ctx.args[i];
                     };
-                    switch (c) {
-                        'r' => comps.role = value,
-                        't' => comps.type = value,
-                        'u' => comps.user = value,
-                        else => comps.range = value,
-                    }
+                    const first = switch (c) {
+                        'r' => once(ctx, &comps.role, value, "roles"),
+                        't' => once(ctx, &comps.type, value, "types"),
+                        'u' => once(ctx, &comps.user, value, "users"),
+                        else => once(ctx, &comps.range, value, "levelranges"),
+                    };
+                    if (!first) return 125;
                     j = a.len;
                 },
                 else => {

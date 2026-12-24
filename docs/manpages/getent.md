@@ -46,7 +46,9 @@ Databases: ahosts ahostsv4 ahostsv6 aliases ethers group gshadow hosts initgroup
                                                 found: print, status 0
                                                 else:  status 2
 
-With no key the whole file is listed (status 0); `netgroup` cannot be listed (status 3).
+With no key the whole file is listed, with status 0 even when it is empty, missing or unreadable; `ethers`, `initgroups` and `netgroup` cannot be listed (status 3).
+
+A key of `ahosts*` that is an address answers for itself, without the file: any form `inet_aton` reads (`127.1`, `0x7f.1`), or IPv6 with an optional `%interface`. `hosts` does the same for the short forms written with digits and dots.
 
 # OUTPUT
 

@@ -23,8 +23,8 @@ const long_options = [_]cli.Long(Option){
     .{ .name = "no-dereference", .tag = .no_dereference },
     .{ .name = "no-preserve-root", .tag = .no_preserve_root },
     .{ .name = "preserve-root", .tag = .preserve_root },
-    .{ .name = "reference", .tag = .reference, .value = true },
     .{ .name = "recursive", .tag = .recursive },
+    .{ .name = "reference", .tag = .reference, .value = true },
     .{ .name = "json-in", .tag = .json_in },
     .{ .name = "help", .tag = .help },
     .{ .name = "version", .tag = .version },
@@ -228,6 +228,11 @@ const Reporter = struct {
             },
             .link_skipped => |path| {
                 cli.report(ctx.io, &r.write_error, "neither symbolic link {f} nor referent has been changed\n", .{cli.quoteaf(path)});
+            },
+            .change_failed => |c| {
+                var os: [9]u8 = undefined;
+                var ns: [9]u8 = undefined;
+                cli.report(ctx.io, &r.write_error, "failed to change mode of {f} from {o:0>4} ({s}) to {o:0>4} ({s})\n", .{ cli.quoteaf(c.path), c.old, uu.mode.modeString(&os, c.old), c.new, uu.mode.modeString(&ns, c.new) });
             },
             .could_not_access => |path| {
                 cli.report(ctx.io, &r.write_error, "{f} could not be accessed\n", .{cli.quoteaf(path)});

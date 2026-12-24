@@ -59,6 +59,10 @@ rc_cmp "-t without value"        -t
 rc_cmp "--bogus"                 --bogus
 rc_cmp "--type without value"    --type
 rc_cmp "--compute=1"             --compute=1 true
+for o in -r -t -u -l; do rc_cmp "$o twice" $o a $o b true; done
+rc_cmp "--range twice"           --range=a --range=b true
+rc_cmp "--type and -t"           --type=a -t b
+rc_cmp "-t twice before -z"      -t a -t b -z
 g="$(gnu --help | sed 's#/usr/bin/runcon#runcon#g' | sed '/^GNU coreutils online help/,$d' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')"
 o="$(ours --help)"
 if [ "$g" = "$o" ]; then PASS=$((PASS + 1)); echo "PASS --help"; else FAIL=$((FAIL + 1)); echo "FAIL --help"; fi

@@ -242,6 +242,16 @@ chmod: note: '-w' was read as a MODE, not as an option" -w nofile
 check_note "no note for a plain mode" "chmod: cannot access 'nofile': No such file or directory" u+w nofile
 check_note "no note when -f" "" -f -r nofile
 rm -rf "$nd"
+printf "\n[ Failures under -v ]\n"
+if [ "$(id -u)" -ne 0 ] && [ -e /usr/bin/env ] && [ ! -O /usr/bin/env ]; then
+    for o in -v -c -fv -fc; do run_cmp "$o, a mode that cannot be changed" $o 700 /usr/bin/env; done
+else
+    skip_test "-v on a file of another user (running as its owner)"
+fi
+if [ "$(id -u)" -ne 0 ]; then
+    for o in -Rv -Rfv -Rc; do run_tree "$o, a directory that cannot be read" 'mkdir z; chmod 000 z' $o 000 z; done
+fi
+run_cmp "--re (ambiguous)"         --re x
 # with POSIXLY_CORRECT, what follows the first operand is not an option
 POSIXLY_CORRECT=1; export POSIXLY_CORRECT
 run_tree "POSIXLY_CORRECT: -v after MODE is a file" ': > f; : > ./-v; chmod 666 f ./-v' 600 f -v

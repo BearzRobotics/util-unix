@@ -1444,11 +1444,11 @@ pub const Parser = struct {
             }
             // dash says this of whatever is not a name, the end of input too
             const e = self.failK(.bad_for_variable, "Syntax error: Bad for loop variable", .{});
-                self.diag.token = self.src[nt.start..nt.end];
-                self.diag.line = nt.line;
-                self.diag.col = self.colOf(nt.start);
-                self.diag.end_col = self.colOf(nt.end);
-                return e;
+            self.diag.token = self.src[nt.start..nt.end];
+            self.diag.line = nt.line;
+            self.diag.col = self.colOf(nt.start);
+            self.diag.end_col = self.colOf(nt.end);
+            return e;
         };
         try self.skipNewlines();
         var words: ?[]const ast.Word = null;

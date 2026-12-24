@@ -95,6 +95,16 @@ else
     skip_test "ahostsv6 localhost (mapped) (no IPv6 address outside loopback)"
 fi
 
+printf "\n[ keys that are addresses ]\n"
+for k in 1.2.3.4 ::1 127.1 0x7f.1 010.0.0.1 1.2.3.04 4294967295 1.2.3 0 ::ffff:1.2.3.4 2001:db8::1 \
+    'fe80::1%9' 'fe80::1%12345' '::1%3' 'fe80::1%lo' '::1%lo' 'fe80::1%nope' 256.1.1.1 4294967296 1.2.65536 1.2.3.4. 08.0.0.1 1..2 '' '1.2.3.4 x'; do
+    for d in ahosts ahostsv4 ahostsv6; do run_cmp "$d $k" $d "$k"; done
+done
+for k in 127.1 010.0.0.1 1.2.3.04 4294967295 1.2.3 0 0x7f.1 08.0.0.1; do run_cmp "hosts $k" hosts "$k"; done
+
+printf "\n[ enumerations that list little or nothing ]\n"
+for d in ethers aliases shadow gshadow netgroup initgroups; do run_cmp "$d enumeration status" $d; done
+
 printf "\n[ Options and errors ]\n"
 run_cmp "no arguments"
 run_cmp "unknown database"               bogus x

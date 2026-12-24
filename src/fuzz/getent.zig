@@ -37,7 +37,8 @@ fn allDatabases(ctx: *Ctx, smith: *std.testing.Smith, gpa: std.mem.Allocator) an
             const outcome = try query(ctx, gpa, db, k, &out);
             const got = out.written();
             switch (outcome) {
-                .found => try std.testing.expect(got.len > 0),
+                // a listing may have nothing to list; a key that is found prints
+                .found => if (k != null) try std.testing.expect(got.len > 0),
                 .not_found, .enumeration_unsupported => try std.testing.expectEqual(@as(usize, 0), got.len),
             }
             if (got.len > 0) try std.testing.expectEqual(@as(u8, '\n'), got[got.len - 1]);

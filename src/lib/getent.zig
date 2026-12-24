@@ -114,7 +114,7 @@ pub fn query(io: Io, gpa: Allocator, db: Database, key: ?[]const u8, opts: Optio
     const text = try readFile(io, gpa, opts.dir orelse Io.Dir.cwd(), opts.path orelse db.defaultPath().?);
     defer gpa.free(text);
 
-    if (key == null and db == .initgroups) return .enumeration_unsupported;
+    if (key == null and (db == .initgroups or db == .ethers)) return .enumeration_unsupported;
 
     const j = opts.json;
     var any = false;
@@ -189,9 +189,9 @@ pub fn query(io: Io, gpa: Allocator, db: Database, key: ?[]const u8, opts: Optio
         .protocols => any = try numbered(&lines, key, w, .protocols, j),
         .rpc => any = try numbered(&lines, key, w, .rpc, j),
         .networks => any = try networks(&lines, key, w, j),
-        .hosts => any = try hosts(&lines, key, w, j),
+        .hosts => any = if (numericName(key)) |a| try numericHost(a, key.?, w, j) else try hosts(&lines, key, w, j),
         // Without a key glibc lists the hosts file like `hosts` does.
-        .ahosts, .ahostsv4, .ahostsv6 => any = if (key) |k| try addrinfo(&lines, k, db, w, j) else try hosts(&lines, null, w, j),
+        .ahosts, .ahostsv4, .ahostsv6 => any = if (key) |k| try addrinfo(io, &lines, k, db, w, j) else try hosts(&lines, null, w, j),
         .ethers => any = try ethers(&lines, key, w, j),
         .aliases => any = try aliases(io, gpa, opts.dir orelse Io.Dir.cwd(), &lines, key, w, j),
         .initgroups => any = try initgroups(gpa, text, key.?, daemonSocket(opts), w, j),
@@ -200,7 +200,8 @@ pub fn query(io: Io, gpa: Allocator, db: Database, key: ?[]const u8, opts: Optio
     if (!any) if (key) |k| if (daemonSocket(opts)) |socket| {
         any = try fromDaemon(gpa, socket, db, k, w, j);
     };
-    return if (any) .found else .not_found;
+    // Listing a database succeeds however little there is to list, as GNU.
+    return if (any or key == null) .found else .not_found;
 }
 
 fn daemonSocket(opts: Options) ?[]const u8 {
@@ -651,6 +652,88 @@ fn hasName(e: HostEntry, name: []const u8) bool {
     return false;
 }
 
+/// An IPv4 address as inet_aton reads it: one to four numbers, decimal, octal
+/// (a leading 0) or hexadecimal (0x), the last one filling the bytes left.
+fn inetAton(text: []const u8) ?[4]u8 {
+    var parts: [4]u32 = undefined;
+    var n: usize = 0;
+    var it = std.mem.splitScalar(u8, text, '.');
+    while (it.next()) |part| {
+        if (n == 4 or part.len == 0) return null;
+        const hex = part.len > 2 and part[0] == '0' and (part[1] | 0x20) == 'x';
+        const base: u8 = if (hex) 16 else if (part[0] == '0') 8 else 10;
+        var value: u32 = 0;
+        for (part[if (hex) 2 else 0..]) |c| {
+            const d = std.fmt.charToDigit(c, base) catch return null;
+            value = std.math.mul(u32, value, base) catch return null;
+            value = std.math.add(u32, value, d) catch return null;
+        }
+        parts[n] = value;
+        n += 1;
+    }
+    var address: u32 = 0;
+    for (parts[0 .. n - 1], 0..) |p, i| {
+        if (p > 0xff) return null;
+        address |= p << @intCast(24 - 8 * i);
+    }
+    const rest: u32 = @intCast((@as(u64, 1) << @intCast(8 * (5 - n))) - 1);
+    if (parts[n - 1] > rest) return null;
+    address |= parts[n - 1];
+    var bytes: [4]u8 = undefined;
+    std.mem.writeInt(u32, &bytes, address, .big);
+    return bytes;
+}
+
+/// A `hosts` key that names an IPv4 address without being its usual text
+/// ("127.1"): gethostbyname answers these itself. It takes digits and dots
+/// only; the usual text is looked up in the file as an address.
+fn numericName(key: ?[]const u8) ?Address {
+    const k = key orelse return null;
+    for (k) |c| if (c != '.' and !std.ascii.isDigit(c)) return null;
+    const a: Address = .{ .v4 = inetAton(k) orelse return null };
+    var buf: [16]u8 = undefined;
+    var w: Io.Writer = .fixed(&buf);
+    a.format(&w) catch return null;
+    return if (std.mem.eql(u8, w.buffered(), k)) null else a;
+}
+
+fn numericHost(a: Address, key: []const u8, w: *Io.Writer, j: bool) !bool {
+    try printHost(w, .{ .addr = a, .names = fields(key) }, j);
+    return true;
+}
+
+const Numeric = struct { addr: Address, scope: ?u32 = null };
+
+/// if_nametoindex without libc: the kernel shows each index in sysfs.
+fn interfaceIndex(io: Io, name: []const u8) ?u32 {
+    if (name.len == 0 or name.len > 15 or name[0] == '.' or std.mem.indexOfScalar(u8, name, '/') != null) return null;
+    var path: [48]u8 = undefined;
+    var buf: [16]u8 = undefined;
+    const file = std.fmt.bufPrint(&path, "/sys/class/net/{s}/ifindex", .{name}) catch return null;
+    const text = Io.Dir.cwd().readFile(io, file, &buf) catch return null;
+    return num.parseInt(u32, std.mem.trimEnd(u8, text, "\n"), 10) catch null;
+}
+
+/// A key that is an address by itself, as getaddrinfo reads one: any
+/// inet_aton form, or IPv6 with an optional "%interface".
+fn numericAddress(io: Io, key: []const u8) ?Numeric {
+    if (inetAton(key)) |bytes| return .{ .addr = .{ .v4 = bytes } };
+    const percent = std.mem.indexOfScalar(u8, key, '%');
+    const a = Io.net.Ip6Address.parse(key[0 .. percent orelse key.len], 0) catch return null;
+    var result: Numeric = .{ .addr = .{ .v6 = a.bytes } };
+    if (percent) |at| {
+        const zone = key[at + 1 ..];
+        result.scope = num.parseInt(u32, zone, 10) catch blk: {
+            // a name is taken for link-local addresses only
+            const link_local = (a.bytes[0] == 0xfe and a.bytes[1] & 0xc0 == 0x80) or
+                (a.bytes[0] == 0xff and a.bytes[1] & 0x0f == 2);
+            if (!link_local) return null;
+            break :blk interfaceIndex(io, zone) orelse return null;
+        };
+    }
+    return result;
+}
+
 fn hosts(lines: *std.mem.SplitIterator(u8, .scalar), key: ?[]const u8, w: *Io.Writer, j: bool) !bool {
     var any = false;
     if (key == null) {
@@ -683,49 +766,61 @@ fn hosts(lines: *std.mem.SplitIterator(u8, .scalar), key: ?[]const u8, w: *Io.Wr
 }
 
 /// ahosts, ahostsv4, ahostsv6: one STREAM/DGRAM/RAW triple per address.
-fn addrinfo(lines: *std.mem.SplitIterator(u8, .scalar), key: []const u8, db: Database, w: *Io.Writer, j: bool) !bool {
+fn addrinfo(io: Io, lines: *std.mem.SplitIterator(u8, .scalar), key: []const u8, db: Database, w: *Io.Writer, j: bool) !bool {
+    // an address answers for itself: the file is not consulted
+    if (numericAddress(io, key)) |n| {
+        const shown = familyOf(n.addr, db) orelse return false;
+        try printAddrinfo(w, shown, n.scope, key, j);
+        return true;
+    }
     var any = false;
-    const literal = Address.parse(key);
     while (nextHost(lines)) |e| {
-        const matches = if (literal) |want| e.addr.eql(want) else hasName(e, key);
-        if (!matches) continue;
-        var shown: Address = e.addr;
-        switch (db) {
-            .ahostsv4 => if (e.addr != .v4) continue,
-            .ahostsv6 => if (e.addr == .v4) {
-                var mapped: [16]u8 = @splat(0);
-                mapped[10] = 0xff;
-                mapped[11] = 0xff;
-                @memcpy(mapped[12..], &e.addr.v4);
-                shown = .{ .v6 = mapped };
-            },
-            else => {},
-        }
-        const canonical = if (literal != null) key else blk: {
-            var n = e.names;
-            break :blk n.next().?;
-        };
-        if (j) {
-            try w.writeAll("{\"address\":\"");
-            try shown.format(w);
-            try w.writeAll("\",\"name\":");
-            try json.writeString(w, canonical);
-            try w.writeAll(",\"types\":[\"STREAM\",\"DGRAM\",\"RAW\"]}\n");
-            any = true;
-            if (literal != null) break;
-            continue;
-        }
-        const types = [_][]const u8{ "STREAM", "DGRAM ", "RAW   " };
-        for (types, 0..) |t, i| {
-            const len = shown.textLen();
-            try shown.format(w);
-            try w.splatByteAll(' ', if (len < 15) 15 - len else 0);
-            try w.print(" {s} {s}\n", .{ t, if (i == 0) canonical else "" });
-        }
+        if (!hasName(e, key)) continue;
+        const shown = familyOf(e.addr, db) orelse continue;
+        var names = e.names;
+        try printAddrinfo(w, shown, null, names.next().?, j);
         any = true;
-        if (literal != null) break;
     }
     return any;
+}
+
+/// The address as `db` shows it, or null when it is not of its family.
+fn familyOf(addr: Address, db: Database) ?Address {
+    const mapped_prefix = @as([10]u8, @splat(0)) ++ [_]u8{ 0xff, 0xff };
+    switch (db) {
+        .ahostsv4 => {
+            if (addr == .v4) return addr;
+            // a mapped address is an IPv4 one
+            if (!std.mem.eql(u8, addr.v6[0..12], &mapped_prefix)) return null;
+            return .{ .v4 = addr.v6[12..16].* };
+        },
+        .ahostsv6 => return if (addr == .v4) .{ .v6 = mapped_prefix ++ addr.v4 } else addr,
+        else => return addr,
+    }
+}
+
+fn printAddrinfo(w: *Io.Writer, addr: Address, scope: ?u32, name: []const u8, j: bool) !void {
+    var buf: [64]u8 = undefined;
+    var text: Io.Writer = .fixed(&buf);
+    try addr.format(&text);
+    if (scope) |id| try text.print("%{d}", .{id});
+    const address = text.buffered();
+    if (j) {
+        try w.writeAll("{\"address\":\"");
+        try w.writeAll(address);
+        try w.writeAll("\",\"name\":");
+        try json.writeString(w, name);
+        return w.writeAll(",\"types\":[\"STREAM\",\"DGRAM\",\"RAW\"]}\n");
+    }
+    const types = [_][]const u8{ "STREAM", "DGRAM ", "RAW   " };
+    for (types, 0..) |t, i| {
+        try w.writeAll(address);
+        // glibc takes the length of "%scope" off the column as well
+        var width: usize = 15;
+        if (std.mem.indexOfScalar(u8, address, '%')) |at| width -|= address.len - at;
+        try w.splatByteAll(' ', width -| address.len);
+        try w.print(" {s} {s}\n", .{ t, if (i == 0) name else "" });
+    }
 }
 
 // -- ethers and aliases ---------------------------------------------------------

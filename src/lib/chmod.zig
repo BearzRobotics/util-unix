@@ -74,7 +74,9 @@ pub const Event = union(enum) {
     /// A file was processed; reported for `-c` (only if the mode differs) and
     /// `-v` (always). `old` and `new` are the permission bits (07777).
     changed: struct { path: []const u8, old: u16, new: u16 },
-    /// `-v`: an operand or entry could not be examined.
+    /// `-v`: the mode could not be changed.
+    change_failed: struct { path: []const u8, old: u16, new: u16 },
+    /// `-v`: an operand or entry could not be examined, or a directory read.
     could_not_access: []const u8,
     /// `-v`: a symbolic link was left alone, itself and what it names.
     link_skipped: []const u8,
@@ -226,7 +228,7 @@ const Engine = struct {
 
         // a link, or a mount, may lead back up
         if (identity) |id| if (e.stack.contains(id)) return;
-        const dir = e.stack.open(parent, name, follow) catch |err| return e.problem(.cannot_read_directory, err);
+        const dir = e.stack.open(parent, name, follow) catch |err| return e.inaccessible(.cannot_read_directory, err);
         if (identity) |id| {
             _ = e.stack.verify(dir, id) catch |err| return e.lost(err);
         } else if (comptime builtin.os.tag == .linux) {
@@ -255,8 +257,14 @@ const Engine = struct {
                     return;
                 },
             };
-            parent.setFilePermissions(e.io, name, .fromMode(new), .{ .follow_symlinks = follow }) catch |err|
-                return e.problem(.changing_permissions, err);
+            parent.setFilePermissions(e.io, name, .fromMode(new), .{ .follow_symlinks = follow }) catch |err| {
+                e.problem(.changing_permissions, err);
+                // reported under -v also when -f silences the diagnostic
+                if (err != error.Canceled and e.opts.verbosity == .verbose) {
+                    e.emit(.{ .change_failed = .{ .path = e.path.items, .old = old, .new = new } });
+                }
+                return;
+            };
 
             if (e.opts.verbosity == .verbose or (e.opts.verbosity == .changes and old != new)) {
                 e.emit(.{ .changed = .{ .path = e.path.items, .old = old, .new = new } });
@@ -336,6 +344,7 @@ const Log = struct {
         const gpa = testing.allocator;
         const line = switch (event) {
             .changed => |c| std.fmt.allocPrint(gpa, "changed {s} {o:0>4}->{o:0>4}", .{ c.path, c.old, c.new }),
+            .change_failed => |c| std.fmt.allocPrint(gpa, "failed {s} {o:0>4}->{o:0>4}", .{ c.path, c.old, c.new }),
             .could_not_access => |p| std.fmt.allocPrint(gpa, "inaccessible {s}", .{p}),
             .link_skipped => |p| std.fmt.allocPrint(gpa, "skipped {s}", .{p}),
             .problem => |p| std.fmt.allocPrint(gpa, "problem {t} {s}", .{ p.kind, p.path }),

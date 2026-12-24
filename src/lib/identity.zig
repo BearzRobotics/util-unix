@@ -64,6 +64,27 @@ pub const Ids = struct {
     groups: []const u32,
 };
 
+/// The supplementary groups as GNU lists them after the effective group
+/// `first`: that one is left out, and so is a repeat of the entry before
+/// (groups without a mapping in a user namespace all read as one id).
+const GroupIterator = struct {
+    groups: []const u32,
+    first: u32,
+    i: usize = 0,
+    previous: ?u32 = null,
+
+    fn next(it: *GroupIterator) ?u32 {
+        while (it.i < it.groups.len) {
+            const g = it.groups[it.i];
+            it.i += 1;
+            if (g == it.first or g == it.previous) continue;
+            it.previous = g;
+            return g;
+        }
+        return null;
+    }
+};
+
 /// Look a user up by name, falling back to a decimal uid when no user has
 /// that name (so `id 0` works unless a user is called "0"), as GNU does.
 pub fn findUser(db: *const userdb.Db, text: []const u8) ?userdb.Passwd {
@@ -110,8 +131,9 @@ pub fn write(w: *Io.Writer, db: *const userdb.Db, opts: Options, ids: Ids) Io.Wr
                 try w.writeByte(sep);
                 ok = (try writeOne(w, db, opts, .group, ids.egid)) and ok;
             }
-            for (ids.groups) |g| {
-                if (g == ids.gid or g == ids.egid) continue;
+            var it: GroupIterator = .{ .groups = ids.groups, .first = ids.egid };
+            while (it.next()) |g| {
+                if (g == ids.gid) continue;
                 try w.writeByte(sep);
                 ok = (try writeOne(w, db, opts, .group, g)) and ok;
             }
@@ -134,8 +156,8 @@ pub fn write(w: *Io.Writer, db: *const userdb.Db, opts: Options, ids: Ids) Io.Wr
             try w.writeAll(" groups=");
             try w.print("{d}", .{ids.egid});
             try writeLabel(w, groupName(db, ids.egid));
-            for (ids.groups) |g| {
-                if (g == ids.egid) continue;
+            var it: GroupIterator = .{ .groups = ids.groups, .first = ids.egid };
+            while (it.next()) |g| {
                 try w.print(",{d}", .{g});
                 try writeLabel(w, groupName(db, g));
             }
@@ -164,8 +186,8 @@ pub fn writeJson(w: *Io.Writer, db: *const userdb.Db, ids: Ids) Io.Writer.Error!
     try w.print("{{\"id\":{d},\"name\":", .{ids.egid});
     try json.writeOptString(w, groupName(db, ids.egid));
     try w.writeByte('}');
-    for (ids.groups) |g| {
-        if (g == ids.egid) continue;
+    var it: GroupIterator = .{ .groups = ids.groups, .first = ids.egid };
+    while (it.next()) |g| {
         try w.print(",{{\"id\":{d},\"name\":", .{g});
         try json.writeOptString(w, groupName(db, g));
         try w.writeByte('}');

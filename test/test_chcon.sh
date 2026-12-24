@@ -146,6 +146,7 @@ for o in -u -r -t -l; do
     ctree "--reference with $o"      --reference=d/f $o x plain
 done
 ctree "--reference unlabeled"        --reference=plain d/f
+ctree "unlabeled --reference and -u" -u x --reference=plain d/f
 ctree "--reference recursive"        -R --reference=d/f e
 ctree "full context 2 components"    a:b d/f
 ctree "empty context"                '' d/f

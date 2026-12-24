@@ -449,6 +449,8 @@ pub const control_chars = [_]ControlChar{
 };
 
 pub fn findControlChar(name: []const u8) ?ControlChar {
+    // GNU still takes the old name of `discard`
+    if (std.mem.eql(u8, name, "flush")) return findControlChar("discard");
     for (control_chars) |c| if (std.mem.eql(u8, c.name, name)) return c;
     return null;
 }

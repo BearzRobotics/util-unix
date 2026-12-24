@@ -21,6 +21,7 @@ The refusals are compared too: setting without privilege ("you must be root to c
 3. **Not installed under the other names** (`domainname`, `ypdomainname`, `nisdomainname`, `dnsdomainname`); the multicall binary dispatches by the names in `commands.zig` only. A link by one of these names to the `hostname` program shows the NIS domain (`-y`), or for `dnsdomainname` the DNS domain (`-d`). Unlike hostname 3.25 it sets nothing: setting the NIS domain is not implemented, and the request must not change the host name. The help text is the reference's, so it still lists setting a NIS domain.
 4. **Setting the name was not exercised as root** in the differential suite (the suite never changes the host name). The code path is `sethostname(2)`; an unprivileged run shows the kernel's refusal.
 5. **`--version`** prints `hostname (util-unix) VERSION`.
+6. **A write error is reported** (status 1); hostname 3.25 exits 0 with the output lost.
 
 ## Platforms
 

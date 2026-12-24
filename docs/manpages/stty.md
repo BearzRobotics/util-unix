@@ -20,7 +20,7 @@ All SETTINGs are checked before the terminal is touched; a bad one changes nothi
 
 The complete list is `stty --help`. In short:
 
-Special characters: `intr quit erase kill eof eol eol2 swtch start stop susp rprnt werase lnext discard` followed by CHAR, which is one literal character, `^c` (control-c), `^?`, `^-` or `undef` (disabled), or a number (decimal, 0x hex, 0 octal).
+Special characters: `intr quit erase kill eof eol eol2 swtch start stop susp rprnt werase lnext discard` (`flush` is an old name of `discard`) followed by CHAR, which is one literal character, `^c` (control-c), `^?`, `^-` or `undef` (disabled), or a number (decimal, 0x hex, 0 octal).
 
 Numbers: `N` (speed for input and output), `ispeed N`, `ospeed N`, `rows N`, `cols N` (`columns N`), `line N`, `min N`, `time N`; `size` and `speed` print the window size and speed.
 

@@ -117,11 +117,6 @@ pub fn main(ctx: cli.Context) u8 {
         }
     }
 
-    if (reference != null and comps.any()) {
-        cli.warn(ctx, "conflicting security context specifiers given\nTry '{s} --help' for more information.", .{ctx.name});
-        return 1;
-    }
-
     if (recurse) {
         if (traversal == .physical) {
             if (dereference == true) {
@@ -148,6 +143,11 @@ pub fn main(ctx: cli.Context) u8 {
             cli.warn(ctx, "failed to get security context of {f}: {s}", .{ cli.quoteaf(ref), contextErrText(e) });
             return 1;
         };
+        // after the reference was read, as GNU
+        if (comps.any()) {
+            cli.warn(ctx, "conflicting security context specifiers given\nTry '{s} --help' for more information.", .{ctx.name});
+            return 1;
+        }
         target = .{ .full = full.? };
     } else if (comps.any()) {
         if (rest.len == 0 and !json_in) return missing(ctx, null);

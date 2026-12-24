@@ -14,6 +14,17 @@
   silent with status 0; a job that does not exist is status 2; `umask +t` and `trap -` are
   errors; `printf %c` of an empty operand writes a NUL and `printf` keeps `\"` as written.
 - Many diagnostics are worded and prefixed as dash's (`eval:` and sourced file names included).
+- One `!` only before a pipeline.
+
+The other commands, from an audit against GNU (issue 2):
+- `chmod -v` says "failed to change mode of ..." (also under `-f`) and "... could not be
+  accessed" for a directory it cannot read.
+- `getent` answers `ahosts*` and `hosts` keys that are numeric addresses, and listing a
+  database succeeds when it has nothing to list; `ethers` cannot be listed (status 3).
+- `id` and `groups` leave out a supplementary group repeated by the next one.
+- `stty` accepts `flush`. `runcon` refuses a part of the context given twice. `chcon` reads
+  `--reference` before it refuses `-u`, `-r`, `-t` or `-l` beside it.
+- A write error of `getent` or `hostname` is still reported, unlike theirs (documented).
 
 ## 0.9.0
 

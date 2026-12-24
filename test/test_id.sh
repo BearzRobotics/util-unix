@@ -46,6 +46,16 @@ done
 # (quotes inside $USERS would not make an empty operand)
 for o in "" -u -g -G -un -z; do run_cmp "id $o empty user" $o ""; done
 run_cmp "two users"        root nobody
+# in a user namespace every group without a mapping reads as the same id
+if unshare -r true 2>/dev/null; then
+    for o in "" -G -Gn -Gz; do
+        g="$(unshare -r /usr/bin/id $o | od -c)"; u="$(unshare -r "$BIN_DIR/id" $o | od -c)"
+        if [ "$g" = "$u" ]; then PASS=$((PASS + 1)); echo "PASS id $o with repeated groups"
+        else FAIL=$((FAIL + 1)); echo "FAIL id $o with repeated groups"; fi
+    done
+else
+    skip_test "id with repeated groups (no user namespaces)"
+fi
 run_cmp "user then bad"    root nosuchuser_xyz nobody
 run_cmp "-G two users"     -G root nobody
 run_cmp "-- user"          -- root

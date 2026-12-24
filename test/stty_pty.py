@@ -106,6 +106,7 @@ isig icanon iexten echo echoe crterase echok echonl noflsh xcase tostop echoprt 
 decctlq lcase LCASE tabs""".split()
 values = "cs8 nl0 nl1 cr0 cr1 cr2 cr3 tab0 tab1 tab2 tab3 bs0 bs1 vt0 vt1 ff0 ff1".split()
 chars = "intr quit erase kill eof eol eol2 swtch start stop susp rprnt werase lnext discard".split()
+case("flush is the old name of discard", ["flush", "^A"], ["-a"])
 combos = "evenp parity oddp nl ek sane cooked raw pass8 litout cbreak decctlq crt dec".split()
 
 # Plain display and all-settings display, in the pristine state.
